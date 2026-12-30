@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; img-src data:">
+<title>한글 서식 통일</title>
+<style>
+:root{--ink:#1b2430;--sub:#5b6675;--line:#d5dbe3;--bg:#f3f5f8;--card:#fff;--accent:#1d4f91;--soft:#e8eff8;--bad:#b3261e;--ok:#1b6e3c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "맑은 고딕","Malgun Gothic",sans-serif}
+main{max-width:1320px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:17px;margin:0 0 10px}
+p{margin:0 0 10px}
+.sub{color:var(--sub);font-size:13.5px}
+section,details{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;margin-top:16px}
+button,.btn{font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:6px 13px;cursor:pointer;display:inline-block}
+button:hover,.btn:hover{background:var(--soft)}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700;padding:9px 20px}
+button.main:hover{background:#163e73}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.btn:focus-within{outline:3px solid #8db4e6;outline-offset:1px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{border-bottom:1px solid var(--line);padding:5px 4px;text-align:left;vertical-align:middle}
+th{background:var(--soft);white-space:nowrap;font-size:12.5px;padding:7px 5px}
+#rules{min-width:1150px}
+input,select{font:inherit;font-size:13.5px;border:1px solid var(--line);border-radius:4px;padding:4px 5px;width:100%;background:#fff;color:var(--ink)}
+input[type=number]{width:66px}
+input[type=checkbox],input[type=radio]{width:auto}
+input.file{position:absolute;width:1px;height:1px;opacity:0}
+.x{padding:2px 8px;color:var(--bad)}
+#page{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;font-size:13.5px;align-items:center}
+#page label,.chk{display:flex;gap:5px;align-items:center}
+#drop{display:block;border:2px dashed #a9b7c9;border-radius:8px;padding:26px;text-align:center;cursor:pointer}
+#drop.over,#drop:hover{background:var(--soft)}
+#files tr.sel{background:var(--soft)}
+.bad{color:var(--bad)}.ok{color:var(--ok)}
+summary{font-size:15.5px;font-weight:700;cursor:pointer}
+details[open] summary{margin-bottom:12px}
+.card{white-space:nowrap;display:flex;gap:7px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:9px 15px;cursor:pointer;font-weight:700}
+.card:has(:checked){border-color:var(--accent);background:var(--soft)}
+#files{margin-top:8px}
+#pv{max-height:520px;overflow:auto;border:1px solid var(--line)}
+#pv th{position:sticky;top:0}
+#pv td:first-child{width:130px}
+#pv td.t{min-width:240px}
+#pv td.f{color:var(--sub);font-size:12.5px;min-width:180px}
+#msg{min-height:1.5em;font-size:14px;margin:0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>한글 서식 통일</h1>
+<p class="sub">HWP·HWPX 문서를 넣고 버튼만 누르면 됩니다. 파일은 이 PC 안에서만 처리되며, 원본은 바뀌지 않습니다.</p>
+
+<section>
+<h2>1. 문서 넣기</h2>
+<label id="drop">HWP·HWPX 파일을 여기로 끌어 놓거나 눌러서 선택하세요 (여러 개 가능)<input class="file" id="pick" type="file" accept=".hwpx,.hwp" multiple></label>
+<div class="scroll"><table id="files"></table></div>
+</section>
+
+<section>
+<h2>2. 양식 고르기</h2>
+<div class="bar" id="presets" role="radiogroup" aria-label="양식"></div>
+<p class="sub" id="presetInfo" style="margin:0"></p>
+</section>
+
+<section>
+<div class="bar"><button class="main" id="run" disabled>서식 통일해서 저장</button><button id="conv" disabled>HWP를 HWPX로 변환만</button></div>
+<p id="msg" role="status"></p>
+</section>
+
+<details id="pvBox" hidden>
+<summary>문단 구분 확인·수정 <span class="sub" id="pvName"></span></summary>
+<p class="sub">잘못 구분된 문단은 왼쪽에서 바꿔 주세요. 빈 줄, 머리말·꼬리말, 각주, 글상자는 기본적으로 유지합니다.</p>
+<div id="pv"><table></table></div>
+</details>
+
+<details>
+<summary>양식 세부 설정</summary>
+<div class="bar">
+  <label class="btn">기준 문서에서 가져오기<input class="file" id="ref" type="file" accept=".hwpx,.hwp"></label>
+  <label class="btn">양식 불러오기<input class="file" id="load" type="file" accept=".json"></label>
+  <button id="save">양식 저장</button>
+  <button id="add">구분 추가</button>
+</div>
+<p class="sub">값을 고치면 <b>내 양식</b>으로 저장됩니다. <b>빈칸은 원래 서식 유지</b>입니다. 문단은 맨 앞 기호로 구분하며, 번호는 <b>1. 가. 1) (1) ① Ⅰ.</b>처럼 하나만 적으면 같은 종류 전체에 적용됩니다. <b>(단위)</b>는 “(10.28. 현재 / 단위 : 건)” 같은 줄입니다.</p>
+<div class="scroll"><table id="rules"></table></div>
+<datalist id="fonts"></datalist>
+<div id="page"></div>
+<div class="bar" style="margin:12px 0 0">
+  <label class="chk"><input type="checkbox" id="optTitle">첫 문단을 제목으로 처리</label>
+  <label class="chk"><input type="checkbox" id="optTable">표 안에서도 기호별 양식 적용</label>
+  <label class="chk"><input type="checkbox" id="optSmall">괄호 속 작은 글씨는 그대로 두기</label>
+</div>
+</details>
+<p class="sub" style="margin-top:16px">HWP 변환: rhwp (MIT License, © Edward Kim)</p>
+</main>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const NS = {hp:'http://www.hancom.co.kr/hwpml/2011/paragraph', hh:'http://www.hancom.co.kr/hwpml/2011/head', hc:'http://www.hancom.co.kr/hwpml/2011/core'};
+const LANGS = ['hangul','latin','hanja','japanese','other','symbol','user'];
+const kids = (el, name) => [...el.children].filter(c => c.localName === name);
+const kid = (el, name) => kids(el, name)[0];
+const all = (el, name) => [...el.getElementsByTagNameNS('*', name)];
+
+/* ───────── ZIP ───────── */
+const CRC = Uint32Array.from({length:256}, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+function crc32(b){ let c = ~0; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; }
+async function pipe(bytes, stream){ return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer()); }
+
+function readZip(buf){
+  const u = new Uint8Array(buf), v = new DataView(buf);
+  let e = u.length - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw Error('한글 문서가 아닙니다. 문서보안(DRM)이 걸려 있으면 해제 후 넣어 주세요.');
+  const out = []; let p = v.getUint32(e + 16, true);
+  for (let i = v.getUint16(e + 10, true); i > 0; i--){
+    const nl = v.getUint16(p + 28, true), size = v.getUint32(p + 20, true), lo = v.getUint32(p + 42, true);
+    const start = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true);
+    out.push({name: new TextDecoder().decode(u.subarray(p + 46, p + 46 + nl)), method: v.getUint16(p + 10, true),
+      time: v.getUint32(p + 12, true), crc: v.getUint32(p + 16, true), size: v.getUint32(p + 24, true), raw: u.subarray(start, start + size)});
+    p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+  }
+  return out;
+}
+const unpack = f => f.method === 0 ? f.raw : pipe(f.raw, new DecompressionStream('deflate-raw'));
+async function pack(old, bytes){ return {...old, method: 8, crc: crc32(bytes), size: bytes.length, raw: await pipe(bytes, new CompressionStream('deflate-raw'))}; }
+function writeZip(list){
+  const parts = [], central = []; let pos = 0, clen = 0;
+  for (const f of list){
+    const name = new TextEncoder().encode(f.name);
+    const common = () => { const h = new DataView(new ArrayBuffer(26));
+      h.setUint16(0, 20, true); h.setUint16(2, /[^\x00-\x7f]/.test(f.name) ? 0x800 : 0, true); h.setUint16(4, f.method, true); h.setUint32(6, f.time, true);
+      h.setUint32(10, f.crc, true); h.setUint32(14, f.raw.length, true); h.setUint32(18, f.size, true); h.setUint16(22, name.length, true); return new Uint8Array(h.buffer); };
+    const c = common(), tail = new DataView(new ArrayBuffer(14)); tail.setUint32(10, pos, true);
+    parts.push(new Uint8Array([0x50,0x4b,3,4]), c, name, f.raw);
+    central.push(new Uint8Array([0x50,0x4b,1,2,20,0]), c, new Uint8Array(tail.buffer), name);
+    pos += 30 + name.length + f.raw.length; clen += 46 + name.length;
+  }
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, list.length, true); e.setUint16(10, list.length, true); e.setUint32(12, clen, true); e.setUint32(16, pos, true);
+  return new Blob([...parts, ...central, e.buffer], {type: 'application/octet-stream'});
+}
+
+/* ───────── HWP → HWPX (rhwp) ───────── */
+let engine = null, ctx = null, lastFont = '';
+globalThis.measureTextWidth = (font, text) => { ctx ??= document.createElement('canvas').getContext('2d'); if (font !== lastFont){ ctx.font = font; lastFont = font; } return ctx.measureText(text).width; };
+async function startEngine(){
+  const b64 = $('#rhwpWasm').textContent.trim(), gz = new Uint8Array(b64.length / 4 * 3 - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0));
+  for (let i = 0, o = 0; i < b64.length; i += 1048576){ const c = atob(b64.slice(i, i + 1048576)); for (let k = 0; k < c.length; k++) gz[o++] = c.charCodeAt(k); }
+  await RHWP.init({module_or_path: await pipe(gz, new DecompressionStream('gzip'))});
+}
+const isHwp = u => (u[0] === 0xD0 && u[1] === 0xCF && u[2] === 0x11 && u[3] === 0xE0) || new TextDecoder('latin1').decode(u.subarray(0, 17)) === 'HWP Document File';
+// 파일 → {zip, hwp 여부, 변환 중 빠진 개체 수}
+async function openFile(buf){
+  const u = new Uint8Array(buf);
+  if (!isHwp(u)) return {zip: readZip(buf), hwp: false, loss: 0};
+  try { await (engine ??= startEngine()); } catch (e) { engine = null; console.error(e); throw Error('HWP 변환 기능을 시작하지 못했습니다. 최신 Edge 또는 Chrome에서 열어 주세요.'); }
+  let doc, out;
+  try {
+    doc = new RHWP.HwpDocument(u); out = doc.exportHwpxWithReport();
+    const bytes = out.takeBytes(), loss = JSON.parse(out.contentLoss()).count;
+    return {zip: readZip(bytes.slice().buffer).filter(f => !f.name.startsWith('META-INF/rhwp-')), hwp: true, loss};
+  } catch (e) { console.error(e); throw Error('HWP를 변환하지 못했습니다. 암호·배포용·문서보안(DRM) 문서인지 확인해 주세요.'); }
+  finally { out?.free(); doc?.free(); }
+}
+
+/* ───────── HWPX 읽기 ───────── */
+function parseXml(bytes, name){
+  const text = new TextDecoder().decode(bytes), dom = new DOMParser().parseFromString(text, 'application/xml');
+  if (dom.getElementsByTagName('parsererror').length) throw Error(name + ' 내용을 읽을 수 없습니다. 암호가 걸려 있거나 손상된 문서입니다.');
+  return {name, dom, decl: (text.match(/^\uFEFF?(<\?xml[^>]*\?>)/) || [,'<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'])[1]};
+}
+const toBytes = x => new TextEncoder().encode(x.decl + new XMLSerializer().serializeToString(x.dom.documentElement));
+
+async function openDoc(zip){
+  const mf = zip.find(f => f.name === 'META-INF/manifest.xml');
+  if (mf && /encryption-data/.test(new TextDecoder().decode(await unpack(mf)))) throw Error('암호가 걸린 문서입니다. 암호를 해제한 뒤 넣어 주세요.');
+  const hf = zip.find(f => f.name === 'Contents/header.xml');
+  const sf = zip.filter(f => /^Contents\/section\d+\.xml$/.test(f.name)).sort((a, b) => a.name.match(/\d+/)[0] - b.name.match(/\d+/)[0]);
+  if (!hf || !sf.length) throw Error('HWPX 문서 구조를 찾을 수 없습니다.');
+  const header = parseXml(await unpack(hf), hf.name), sections = [];
+  for (const f of sf) sections.push(parseXml(await unpack(f), f.name));
+  const byId = n => new Map(all(header.dom, n).map(e => [e.getAttribute('id'), e]));
+  const d = {header, sections, chars: byId('charPr'), paras: byId('paraPr'), bullets: byId('bullet')};
+  d.faces = new Map(all(header.dom, 'fontface').map(ff => [ff.getAttribute('lang').toLowerCase(), new Map(kids(ff, 'font').map(f => [f.getAttribute('id'), f]))]));
+  d.list = sections.flatMap(s => all(s.dom, 'p').filter(p => p.namespaceURI === NS.hp).map(p => readPara(p, d)));
+  return d;
+}
+function tText(t){ // 탭·고정폭 빈칸 등은 공백으로 본다
+  return [...t.childNodes].map(n => n.nodeType === 3 || n.nodeType === 4 ? n.data : n.nodeType !== 1 ? '' : /^(tab|nbSpace|fwSpace|lineBreak)$/.test(n.localName) ? ' ' : tText(n)).join('');
+}
+function readPara(p, d){
+  const runs = kids(p, 'run').map(r => ({el: r, text: kids(r, 't').map(tText).join('')}));
+  let where = 'body';
+  for (let a = p.parentElement; a; a = a.parentElement){
+    if (/^(header|footer|footNote|endNote|drawText|hiddenComment)$/.test(a.localName)){ where = 'skip'; break; }
+    if (a.localName === 'tc') where = 'table';
+  }
+  const para = d.paras.get(p.getAttribute('paraPrIDRef')), h = para && kid(para, 'heading');
+  const bullet = h && h.getAttribute('type') === 'BULLET' && d.bullets.get(h.getAttribute('idRef'));
+  return {el: p, runs, where, text: runs.map(r => r.text).join(''), bullet: bullet ? bullet.getAttribute('char') || '' : ''};
+}
+
+/* ───────── 문단 구분 ───────── */
+const NUM = [[/^\d+\.$/, /^\d+\.(?!\d)/], [/^\d+\)$/, /^\d+\)/], [/^\(\d+\)$/, /^\(\d+\)/], [/^[가-하]\.$/, /^[가나다라마바사아자차카타파하]\./], [/^[가-하]\)$/, /^[가나다라마바사아자차카타파하]\)/],
+  [/^\([가-하]\)$/, /^\([가나다라마바사아자차카타파하]\)/], [/^[①-⑳]$/, /^[①-⑳]/], [/^[㉮-㉻]$/, /^[㉮-㉻]/], [/^[Ⅰ-Ⅻ]\.?$/, /^[Ⅰ-Ⅻ]/]];
+function hasMark(text, mark){
+  if (mark === '(단위)') return /^\([^()]*단위\s*[:：][^()]*\)?$/.test(text);
+  const n = NUM.find(([m]) => m.test(mark));
+  if (n) return n[1].test(text);
+  if (!text.startsWith(mark)) return false;
+  const next = text.slice(mark.length, mark.length + 1);
+  if (/^[\p{L}\p{N}]$/u.test(mark)) return next === ' ';       // ㅇ, o 등 글자는 뒤에 빈칸이 있어야 기호
+  return !(mark === '-' && /[\d.\-]/.test(next));               // -5%, --- 제외
+}
+function classify(d, form, over = {}){
+  let title = form.title;
+  const marks = form.rules.filter(r => !r.fixed).flatMap(r => r.marks.split(/\s+/).filter(Boolean).map(m => [m, r.id]));
+  return d.list.map((p, i) => {
+    const text = (p.bullet ? p.bullet + ' ' : '') + p.text.replace(/[\s\u3000]+/g, ' ').trim();
+    let id = 'keep';
+    if (p.text.trim() && p.where !== 'skip'){
+      const hit = marks.find(([m]) => hasMark(text, m));
+      if (title && !hit && text.length <= 60) id = 'title';
+      else if (p.where === 'table') id = form.table && hit ? hit[1] : 'table';
+      else id = hit ? hit[1] : 'body';
+      title = false;
+    }
+    return over[i] || id;
+  });
+}
+
+/* ───────── 서식 읽기·쓰기 ───────── */
+function charInfo(d, id){
+  const c = d.chars.get(id); if (!c) return {};
+  const v = n => { const e = kid(c, n); return e ? e.getAttribute('hangul') : null; };
+  const f = d.faces.get('hangul')?.get(v('fontRef'));
+  return {font: f ? f.getAttribute('face') : '', size: c.getAttribute('height') / 100, bold: kid(c, 'bold') ? 'on' : 'off', ratio: +(v('ratio') ?? 100), spacing: +(v('spacing') ?? 0)};
+}
+// 한글은 여백을 hp:case(1pt=100)와 그 외(1pt=200) 두 벌로 저장한다
+const scale = el => [...anc(el)].some(a => a.localName === 'case') ? 100 : 200;
+function* anc(el){ for (let a = el.parentElement; a; a = a.parentElement) yield a; }
+const MARGIN = {left: 'left', indent: 'intent', before: 'prev', after: 'next'};
+function paraInfo(d, id){
+  const p = d.paras.get(id); if (!p) return {};
+  const o = {align: kid(p, 'align')?.getAttribute('horizontal') || ''};
+  const m = all(p, 'margin')[0], l = all(p, 'lineSpacing')[0];
+  if (m) for (const [k, n] of Object.entries(MARGIN)){ const e = kid(m, n); if (e) o[k] = e.getAttribute('value') / scale(m); }
+  if (l && l.getAttribute('type') === 'PERCENT') o.line = +l.getAttribute('value');
+  return o;
+}
+const HFT = /^(한양|신명 |중고딕$|신명조$|견고딕$|견명조$|명조$|고딕$|태고딕$|그래픽$|궁서$)/;
+function fontIds(d, face){
+  d.fontCache ??= new Map();
+  if (d.fontCache.has(face)) return d.fontCache.get(face);
+  const ids = {};
+  for (const ff of all(d.header.dom, 'fontface')){
+    const lang = ff.getAttribute('lang').toLowerCase(), list = kids(ff, 'font');
+    let f = list.find(x => x.getAttribute('face') === face);
+    if (!f){
+      f = d.header.dom.createElementNS(NS.hh, 'hh:font');
+      const id = Math.max(-1, ...list.map(x => +x.getAttribute('id'))) + 1;
+      for (const [k, v] of [['id', id], ['face', face], ['type', HFT.test(face) ? 'HFT' : 'TTF'], ['isEmbedded', 0]]) f.setAttribute(k, v);
+      ff.append(f); ff.setAttribute('fontCnt', list.length + 1);
+    }
+    ids[lang] = f.getAttribute('id');
+  }
+  d.fontCache.set(face, ids); return ids;
+}
+const has = v => v !== '' && v !== null && v !== undefined;
+function editChar(d, c, r){
+  const every = (n, v) => { let e = kid(c, n); if (e) for (const l of LANGS) e.setAttribute(l, typeof v === 'object' ? v[l] ?? e.getAttribute(l) : v); };
+  if (has(r.font)) every('fontRef', fontIds(d, r.font));
+  if (has(r.size)) c.setAttribute('height', Math.round(r.size * 100));
+  if (has(r.ratio)) every('ratio', r.ratio);
+  if (has(r.spacing)) every('spacing', r.spacing);
+  const b = kid(c, 'bold');
+  if (r.bold === 'off' && b) b.remove();
+  if (r.bold === 'on' && !b) c.insertBefore(d.header.dom.createElementNS(NS.hh, 'hh:bold'), [...c.children].find(x => /^(underline|strikeout|outline|shadow|emboss|engrave|supscript|subscript)$/.test(x.localName)) || null);
+}
+function editPara(d, p, r){
+  if (has(r.align)) kid(p, 'align')?.setAttribute('horizontal', r.align);
+  for (const m of all(p, 'margin')) for (const [k, n] of Object.entries(MARGIN)) if (has(r[k])){
+    let e = kid(m, n);
+    if (!e){ e = d.header.dom.createElementNS(NS.hc, 'hc:' + n); m.append(e); }
+    e.setAttribute('value', Math.round(r[k] * scale(m))); e.setAttribute('unit', 'HWPUNIT');
+  }
+  if (has(r.line)) for (const l of all(p, 'lineSpacing')){ l.setAttribute('type', 'PERCENT'); l.setAttribute('value', r.line); }
+}
+// 원래 서식 + 양식 → 새 서식 번호 (같은 것은 재사용)
+function derive(d, map, id, rule, edit){
+  const src = map.get(id); if (!src) return id;
+  d.made ??= new Map();
+  const key = src.localName + '|' + id + '|' + rule.id;
+  if (d.made.has(key)) return d.made.get(key);
+  const c = src.cloneNode(true); edit(d, c, rule);
+  let out = id;
+  if (!c.isEqualNode(src)){
+    out = String(Math.max(...[...map.keys()].map(Number)) + 1);
+    c.setAttribute('id', out);
+    src.parentElement.append(c); src.parentElement.setAttribute('itemCnt', src.parentElement.children.length);
+    map.set(out, c);
+  }
+  d.made.set(key, out); return out;
+}
+const MM = 7200 / 25.4;
+const PAGE = {top: '위', bottom: '아래', left: '왼쪽', right: '오른쪽', header: '머리말', footer: '꼬리말'};
+const pageMargins = d => d.sections.flatMap(s => all(s.dom, 'pagePr')).map(p => kid(p, 'margin')).filter(Boolean);
+
+// 괄호 속(제목류는 쌍점 뒤도) 작은 글씨는 일부러 줄인 것으로 보고 그대로 둔다
+function smallRuns(d, p, r, form){
+  const out = new Set(); if (!form.small) return out;
+  const size = x => +d.chars.get(x.el.getAttribute('charPrIDRef'))?.getAttribute('height') || 0;
+  const max = Math.max(0, ...p.runs.filter(x => x.text.trim()).map(size));
+  let depth = 0, tail = false;
+  for (const x of p.runs){
+    let inside = 0, total = 0;
+    for (const c of x.text){
+      if (/[(（]/.test(c)) depth++;
+      if (c.trim()){ total++; if (depth > 0 || tail) inside++; }
+      if (/[)）]/.test(c)) depth = Math.max(0, depth - 1);
+      if (/[:：]/.test(c) && r.bold === 'on') tail = true;
+    }
+    if (total && size(x) < max && inside * 2 >= total) out.add(x);
+  }
+  return out;
+}
+function applyForm(d, form, over){
+  const cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r]));
+  let n = 0;
+  d.list.forEach((p, i) => {
+    const r = rules.get(cls[i]); if (!r) return;
+    n++;
+    p.el.setAttribute('paraPrIDRef', derive(d, d.paras, p.el.getAttribute('paraPrIDRef'), r, editPara));
+    const small = smallRuns(d, p, r, form);
+    for (const run of p.runs) if (!small.has(run)) run.el.setAttribute('charPrIDRef', derive(d, d.chars, run.el.getAttribute('charPrIDRef'), r, editChar));
+  });
+  for (const m of pageMargins(d)) for (const k in PAGE) if (has(form.page[k])) m.setAttribute(k, Math.round(form.page[k] * MM));
+  // 저장된 줄 배치 정보를 지워 한글이 열 때 다시 계산하게 한다
+  for (const s of d.sections) for (const l of all(s.dom, 'linesegarray')) l.remove();
+  return n;
+}
+async function convert(zip, form, over){
+  const d = await openDoc(zip), before = d.list.map(p => p.text);
+  const n = applyForm(d, form, over);
+  const parts = new Map([d.header, ...d.sections].map(x => [x.name, x])), out = [];
+  for (const f of zip) out.push(parts.has(f.name) ? await pack(f, toBytes(parts.get(f.name))) : f);
+  const blob = writeZip(out);
+  const chk = (await openDoc(readZip(await blob.arrayBuffer()))).list; // 저장 결과를 다시 읽어 글자 변동 여부 확인
+  if (chk.length !== before.length || chk.some((p, i) => p.text !== before[i])) throw Error('변환 중 글자 내용이 달라져 저장하지 않았습니다.');
+  return {blob, n};
+}
+function extractForm(d, form){ // 구분별로 가장 많이 쓰인 값을 양식으로
+  const cls = classify(d, form), out = structuredClone(form), found = [];
+  const top = m => [...m].sort((a, b) => b[1] - a[1])[0];
+  for (const r of out.rules){
+    const tally = {};
+    const count = (o, w) => { for (const k in o) if (has(o[k])){ const m = tally[k] ??= new Map(); m.set(o[k], (m.get(o[k]) || 0) + w); } };
+    d.list.forEach((p, i) => { if (cls[i] !== r.id) return;
+      count(paraInfo(d, p.el.getAttribute('paraPrIDRef')), 1);
+      const small = smallRuns(d, p, {...r, bold: 'on'}, form);
+      for (const x of p.runs) if (x.text.trim() && !small.has(x)) count(charInfo(d, x.el.getAttribute('charPrIDRef')), x.text.trim().length); });
+    if (!Object.keys(tally).length) continue;
+    found.push(r.name);
+    if (r.id === 'table'){ if (tally.font) r.font = top(tally.font)[0]; continue; } // 칸마다 크기·정렬이 달라 글꼴만 맞춘다
+    for (const k in tally) r[k] = top(tally[k])[0];
+    if (tally.bold?.size > 1){ const [v, w] = top(tally.bold); r.bold = v === 'on' && w / [...tally.bold.values()].reduce((a, b) => a + b) >= .9 ? 'on' : ''; }
+  }
+  const m = pageMargins(d)[0];
+  if (m) for (const k in PAGE) out.page[k] = Math.round(m.getAttribute(k) / MM * 10) / 10;
+  return {form: out, found};
+}
+
+/* ───────── 화면 ───────── */
+const ALIGN = {'': '유지', JUSTIFY: '양쪽', LEFT: '왼쪽', CENTER: '가운데', RIGHT: '오른쪽', DISTRIBUTE: '배분', DISTRIBUTE_SPACE: '나눔'};
+const BOLD = {'': '유지', on: '굵게', off: '보통'};
+const COLS = [['font', '글꼴'], ['size', '크기(pt)', 1, 200, .5], ['bold', '굵기'], ['ratio', '장평(%)', 50, 200, 1], ['spacing', '자간(%)', -50, 50, 1], ['line', '줄간격(%)', 0, 500, 5],
+  ['align', '정렬'], ['left', '왼쪽여백(pt)', 0, 500, .5], ['indent', '첫 줄(pt)', -500, 500, .5], ['before', '문단 위(pt)', 0, 500, .5], ['after', '문단 아래(pt)', 0, 500, .5]];
+const rule = (id, name, marks, font, size, bold, line, more) => ({id, name, marks, fixed: marks === null, font, size, bold, ratio: 100, spacing: 0, line, align: '', left: '', indent: '', before: '', after: '', ...more});
+const LINE = 150; // 기준 문서(5쪽)와 쪽수가 같게 유지되는 값
+const noPage = () => ({top: '', bottom: '', left: '', right: '', header: '', footer: ''});
+const PRESETS = {
+  week: {name: '주간업무 보고', info: '제33회 주간업무 점검회의 자료 기준 — Ⅰ. 헤드라인 16 · 1. 휴먼명조 15 굵게 · ○/- 휴먼명조 14 · ※ 중고딕 12 · 표 맑은 고딕', form: () => ({version: 1, title: false, table: false, small: true,
+    page: {top: 18, bottom: 10, left: 18, right: 18, header: 10.2, footer: 13.6}, rules: [
+    rule('r0', '팀명 【 】', '【', '휴먼명조', 20, 'on', LINE, {align: 'LEFT'}),
+    rule('r1', '장 제목', 'Ⅰ.', 'HY헤드라인M', 16, 'on', LINE),
+    rule('r2', '<업무>', '< 〈', 'HY헤드라인M', 14, 'off', LINE),
+    rule('r3', '단위 표시', '(단위)', '한양중고딕', 11, 'off', 110, {align: 'RIGHT'}),
+    rule('r4', '1. 항목', '1.', '휴먼명조', 15, 'on', LINE),
+    rule('r5', '○ 항목', '○ ◯ ◦ ㅇ o', '휴먼명조', 14, '', LINE),
+    rule('r6', '- 항목', '- – ― ·', '휴먼명조', 14, '', LINE),
+    rule('r7', '※ 참고', '※ *', '한양중고딕', 12, 'off', LINE),
+    rule('title', '제목', null, 'HY헤드라인M', 18, 'on', LINE, {align: 'CENTER'}),
+    rule('body', '그 외 본문', null, '휴먼명조', 14, '', LINE),
+    rule('table', '표 안', null, '맑은 고딕', '', '', '', {ratio: '', spacing: ''})]})},
+  general: {name: '일반 보고서', info: '흔히 쓰는 보고서 예시 — 제목 헤드라인 22 · □ 헤드라인 16 · ○/- 휴먼명조 15 · ※ 중고딕 13 (공식 양식 아님)', form: () => ({version: 1, title: true, table: false, small: true, page: noPage(), rules: [
+    rule('title', '제목', null, 'HY헤드라인M', 22, 'off', 160, {align: 'CENTER'}),
+    rule('r1', '장 제목', 'Ⅰ.', 'HY헤드라인M', 18, 'off', 160),
+    rule('r2', '□ 항목', '□ ■ ❏ ❑', 'HY헤드라인M', 16, 'off', 160),
+    rule('r3', '○ 항목', '○ ◯ ◦ ㅇ o', '휴먼명조', 15, '', 160),
+    rule('r4', '- 항목', '- – ― ·', '휴먼명조', 15, '', 160),
+    rule('r5', '※ 참고', '※ *', '한양중고딕', 13, '', 160),
+    rule('r6', '번호 항목', '1. 가. 1) 가) (1) (가) ①', '휴먼명조', 15, '', 160),
+    rule('body', '그 외 본문', null, '휴먼명조', 15, '', 160),
+    rule('table', '표 안', null, '맑은 고딕', '', '', '', {ratio: '', spacing: ''})]})}};
+const FONTS = ['HY헤드라인M', '휴먼명조', '한양중고딕', '한양신명조', '맑은 고딕', '함초롬바탕', '함초롬돋움', '바탕', '돋움', '굴림', '궁서', '나눔고딕', '나눔명조', 'HY견고딕', 'HY울릉도M', 'KoPub돋움체 Medium', 'KoPub바탕체 Medium'];
+
+function checkForm(f){
+  if (!f || !Array.isArray(f.rules) || !['title', 'body', 'table'].every(id => f.rules.some(r => r.id === id))) throw Error('이 프로그램의 양식 파일이 아닙니다.');
+  const s = v => has(v) ? String(v).slice(0, 100) : '';
+  const num = (v, lo, hi) => has(v) && Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : '';
+  const o = {version: 1, title: !!f.title, table: !!f.table, small: f.small !== false, page: {}, rules: []};
+  for (const k in PAGE) o.page[k] = num(f.page?.[k], 0, 200);
+  f.rules.forEach((r, i) => {
+    const fixed = ['title', 'body', 'table'].includes(r.id), q = {id: fixed ? r.id : 'r' + i, name: s(r.name), fixed, marks: fixed ? null : s(r.marks)};
+    for (const [k, , lo, hi] of COLS) q[k] = lo === undefined ? s(r[k]) : num(r[k], lo, hi);
+    if (!(q.bold in BOLD)) q.bold = ''; if (!(q.align in ALIGN)) q.align = '';
+    o.rules.push(q);
+  });
+  return o;
+}
+let preset = 'week', mine = null, form = PRESETS.week.form(), files = [], cur = null;
+try { const s = JSON.parse(localStorage.getItem('hwpxForm2')); if (s.mine) mine = checkForm(s.mine); if (s.preset in PRESETS || mine) usePreset(s.preset in PRESETS ? s.preset : 'mine'); } catch { }
+
+const el = (tag, props = {}, ...c) => { const e = Object.assign(document.createElement(tag), props); e.append(...c); return e; };
+const select = (opts, val, on, label) => { const s = el('select', {ariaLabel: label}, ...Object.entries(opts).map(([value, t]) => el('option', {value, textContent: t}))); s.value = val; s.onchange = () => on(s.value); return s; };
+const say = (t, bad) => { $('#msg').textContent = t; $('#msg').className = bad ? 'bad' : ''; };
+const store = () => { try { localStorage.setItem('hwpxForm2', JSON.stringify({preset, mine})); } catch { } };
+function usePreset(p){ preset = p; form = p === 'mine' ? mine : PRESETS[p].form(); }
+function changed(){ mine = form; preset = 'mine'; store(); drawPresets(); drawPreview(); } // 고친 양식은 '내 양식'이 된다
+function drawPresets(){
+  const list = Object.entries(PRESETS).map(([k, p]) => [k, p.name]); if (mine) list.push(['mine', '내 양식']);
+  $('#presets').replaceChildren(...list.map(([k, name]) => el('label', {className: 'card'}, el('input', {type: 'radio', name: 'preset', checked: k === preset, onchange(){
+    usePreset(k); store(); for (const f of files) f.over = {}; drawPresets(); drawForm(); drawPreview(); }}), name)));
+  $('#presetInfo').textContent = preset === 'mine' ? '직접 고치거나 기준 문서에서 가져온 양식입니다.' : PRESETS[preset].info;
+}
+function numBox(o, k, lo, hi, step, label){
+  const n = el('input', {type: 'number', min: lo, max: hi, step, value: o[k], placeholder: '유지', ariaLabel: label});
+  n.onchange = () => { const v = n.value; o[k] = v === '' ? '' : Math.min(hi, Math.max(lo, +v)); n.value = o[k]; changed(); };
+  return n;
+}
+function drawForm(){
+  const head = el('tr', {}, ...['구분', '앞 기호', ...COLS.map(c => c[1]), ''].map(t => el('th', {textContent: t})));
+  $('#rules').replaceChildren(head, ...form.rules.map(r => {
+    const name = el('input', {value: r.name, ariaLabel: '구분 이름', onchange(){ r.name = this.value; changed(); }}); name.style.width = '92px';
+    const mark = r.fixed ? el('span', {className: 'sub', textContent: '자동'}) : el('input', {value: r.marks, ariaLabel: r.name + ' 앞 기호', onchange(){ r.marks = this.value; changed(); }});
+    if (!r.fixed) mark.style.minWidth = '120px';
+    const cells = COLS.map(([k, t, lo, hi, step]) => {
+      const label = r.name + ' ' + t;
+      if (k === 'font'){ const f = el('input', {value: r.font, placeholder: '유지', ariaLabel: label, onchange(){ r.font = this.value.trim(); changed(); }}); f.setAttribute('list', 'fonts'); f.style.minWidth = '125px'; return f; }
+      if (k === 'bold' || k === 'align'){ const s = select(k === 'bold' ? BOLD : ALIGN, r[k], v => { r[k] = v; changed(); }, label); s.style.minWidth = '66px'; return s; }
+      return numBox(r, k, lo, hi, step, label);
+    });
+    const del = r.fixed ? '' : el('button', {className: 'x', textContent: '삭제', onclick(){
+      form.rules = form.rules.filter(x => x !== r);
+      for (const f of files) for (const i in f.over) if (f.over[i] === r.id) delete f.over[i];
+      drawForm(); changed(); }});
+    if (del) del.style.whiteSpace = 'nowrap';
+    return el('tr', {}, ...[name, mark, ...cells, del].map(c => el('td', {}, c)));
+  }));
+  $('#page').replaceChildren(el('b', {textContent: '쪽 여백(mm)'}), ...Object.entries(PAGE).map(([k, t]) => el('label', {}, t, numBox(form.page, k, 0, 200, .5, '쪽 여백 ' + t))));
+  $('#optTitle').checked = form.title; $('#optTable').checked = form.table; $('#optSmall').checked = form.small;
+}
+function drawFiles(){
+  $('#files').replaceChildren(...files.map(f => {
+    const tr = el('tr', {className: f === cur ? 'sel' : ''}, el('td', {textContent: f.name}),
+      el('td', {className: f.err ? 'bad' : f.done ? 'ok' : 'sub', textContent: f.err || f.done || (f.hwp ? 'HWP → HWPX 변환됨' + (f.loss ? ` (개체 ${f.loss}개는 옮기지 못함)` : '') : '준비됨')}),
+      el('td', {}, f.doc ? el('button', {textContent: '구분 확인', onclick(){ cur = f; drawFiles(); drawPreview(); $('#pvBox').open = true; $('#pvBox').scrollIntoView(); }}) : '', ' ',
+        el('button', {className: 'x', textContent: '빼기', onclick(){ files = files.filter(x => x !== f); if (cur === f) cur = files.find(x => x.doc) || null; drawFiles(); drawPreview(); }})));
+    return tr;
+  }));
+  $('#run').disabled = !files.some(f => f.doc); $('#conv').disabled = !files.some(f => f.doc && f.hwp);
+}
+const describe = o => [o.font, has(o.size) && o.size + 'pt', o.bold === 'on' && '굵게', has(o.ratio) && '장평 ' + o.ratio, has(o.spacing) && '자간 ' + o.spacing, has(o.line) && '줄간격 ' + o.line, o.align && ALIGN[o.align]].filter(Boolean).join(' · ');
+function drawPreview(){
+  $('#pvBox').hidden = !cur; if (!cur) return;
+  $('#pvName').textContent = cur.name;
+  const d = cur.doc, cls = classify(d, form, cur.over), rules = new Map(form.rules.map(r => [r.id, r]));
+  const opts = Object.fromEntries([['keep', '원래대로 유지'], ...form.rules.map(r => [r.id, r.name || '(이름 없음)'])]);
+  const rows = [];
+  d.list.forEach((p, i) => {
+    if (!p.text.trim()) return;
+    const r = rules.get(cls[i]), small = r ? smallRuns(d, p, r, form) : new Set();
+    const main = p.runs.filter(x => !small.has(x)).reduce((a, b) => b.text.trim().length > a.text.trim().length ? b : a);
+    const now = {...charInfo(d, main.el.getAttribute('charPrIDRef')), ...paraInfo(d, p.el.getAttribute('paraPrIDRef'))}, next = {...now};
+    if (r) for (const [k] of COLS) if (has(r[k])) next[k] = r[k];
+    rows.push(el('tr', {}, el('td', {}, select(opts, cls[i], v => { cur.over[i] = v; drawPreview(); }, '문단 구분')), el('td', {className: 't', textContent: (p.bullet ? p.bullet + ' ' : '') + p.text.slice(0, 120)}),
+      el('td', {className: 'f', textContent: describe(now)}), el('td', {className: 'f', textContent: r ? describe(next) : '유지'})));
+  });
+  const top = $('#pv').scrollTop;
+  $('#pv table').replaceChildren(el('tr', {}, ...['구분', '내용', '현재', '변경 후'].map(t => el('th', {textContent: t}))), ...rows);
+  $('#pv').scrollTop = top;
+}
+async function addFiles(list){
+  say('문서를 읽는 중입니다…'); await new Promise(r => setTimeout(r, 30));
+  for (const file of list){
+    const f = {name: file.name, over: {}};
+    try { Object.assign(f, await openFile(await file.arrayBuffer())); f.doc = await openDoc(f.zip); }
+    catch (e) { f.err = e instanceof RangeError ? '손상된 파일입니다.' : e.message; }
+    files.push(f); if (!cur && f.doc) cur = f;
+  }
+  drawFiles(); drawPreview(); say('');
+}
+function download(blob, name){ const a = el('a', {href: URL.createObjectURL(blob), download: name}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+
+$('#pick').onchange = async e => { const l = [...e.target.files]; e.target.value = ''; await addFiles(l); };
+$('#drop').ondragover = e => { e.preventDefault(); $('#drop').classList.add('over'); };
+$('#drop').ondragleave = () => $('#drop').classList.remove('over');
+$('#drop').ondrop = e => { e.preventDefault(); $('#drop').classList.remove('over'); addFiles([...e.dataTransfer.files]); };
+$('#optTitle').onchange = e => { form.title = e.target.checked; changed(); };
+$('#optSmall').onchange = e => { form.small = e.target.checked; changed(); };
+$('#optTable').onchange = e => { form.table = e.target.checked; changed(); };
+$('#add').onclick = () => { form.rules.splice(-2, 0, rule('n' + Date.now(), '새 항목', '▶', '', '', '', '', {ratio: '', spacing: ''})); drawForm(); changed(); };
+$('#save').onclick = () => download(new Blob([JSON.stringify(form, null, 2)], {type: 'application/json'}), '한글서식_양식.json');
+$('#load').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { form = checkForm(JSON.parse(await f.text())); for (const x of files) x.over = {}; drawForm(); changed(); say('양식을 불러왔습니다.'); }
+  catch (err) { say(err instanceof SyntaxError ? '양식 파일을 읽을 수 없습니다.' : err.message, true); }
+};
+$('#ref').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const r = extractForm(await openDoc((await openFile(await f.arrayBuffer())).zip), form); form = r.form; drawForm(); changed();
+    say(r.found.length ? `기준 문서에서 가져왔습니다: ${r.found.join(', ')}. 나머지 구분은 기존 값 그대로입니다.` : '기준 문서에서 글이 있는 문단을 찾지 못했습니다.', !r.found.length); }
+  catch (err) { say(err.message, true); }
+};
+async function process(targets, suffix, work, zipName){
+  $('#run').disabled = $('#conv').disabled = true; say('처리 중입니다…'); await new Promise(r => setTimeout(r, 30));
+  const done = [], used = new Set(); let bad = 0;
+  for (const f of targets){
+    try {
+      const blob = await work(f), base = f.name.replace(/\.hwpx?$/i, '') + suffix;
+      let name = base + '.hwpx'; for (let i = 2; used.has(name); i++) name = `${base}(${i}).hwpx`;
+      used.add(name); done.push({name, blob});
+    } catch (e) { bad++; f.done = ''; f.err = e.message; }
+  }
+  if (done.length === 1) download(done[0].blob, done[0].name);
+  else if (done.length){
+    const list = [], t = new Date(), time = ((t.getFullYear() - 1980) << 25 | (t.getMonth() + 1) << 21 | t.getDate() << 16 | t.getHours() << 11 | t.getMinutes() << 5) >>> 0;
+    for (const x of done){ const b = new Uint8Array(await x.blob.arrayBuffer()); list.push({name: x.name, method: 0, time, crc: crc32(b), size: b.length, raw: b}); }
+    download(writeZip(list), zipName);
+  }
+  drawFiles(); say(`${done.length}개 저장${bad ? `, ${bad}개 처리 못함` : ''}. 한글에서 열어 확인해 주세요.`, !done.length);
+}
+$('#run').onclick = () => process(files.filter(f => f.doc), '_서식통일', async f => {
+  const r = await convert(f.zip, form, f.over); f.err = ''; f.done = `완료 (${r.n}개 문단, 글자 변동 없음)`; return r.blob; }, '서식통일_결과.zip');
+$('#conv').onclick = () => process(files.filter(f => f.doc && f.hwp), '', async f => { f.err = ''; f.done = 'HWPX로 저장함'; return writeZip(f.zip); }, 'HWPX변환_결과.zip');
+$('#fonts').append(...FONTS.map(value => el('option', {value})));
+drawPresets(); drawForm(); drawFiles();
+if (!window.DecompressionStream || !window.CompressionStream) say('이 브라우저는 지원하지 않습니다. 최신 Edge 또는 Chrome에서 열어 주세요.', true);
+</script>
+<!--RHWP-->
+</body>
+</html>
