@@ -456,6 +456,7 @@ const root = h => /사전|비슷|의심|직접/.test(h.kind) && /^[가-힣]+$/.t
 const isMark = t => !!t && !/[\p{L}\p{N}\s]/u.test(t);
 const face = t => [...t].map(c => /[\p{Co}\p{Cf}\p{Cc}\uFFFD]/u.test(c) ? `[특수기호 ${c.codePointAt(0).toString(16).toUpperCase()}]` : c).join('');
 function twins(h){ // 문서 안의 같은 말. 한글 낱말이면 조사만 다른 것도 찾는다 (크레아티린이, 크레아티린은)
+  if (h.kind === '표 계산') return [h]; // 같은 숫자라도 다른 칸은 상관없다
   if (/^(깨진 기호|깨진 줄표|전각 물음표)$/.test(h.kind)) return cur.hits.filter(x => x.text === h.text && x.kind === h.kind && cur.list[x.p].loc);
   const a = root(h), out = [], word = /^[가-힣]+$/.test(h.text);
   cur.list.forEach((q, p) => { if (!q.loc) return;
@@ -523,7 +524,18 @@ function drop(f, keys, left){ // 저장할 수 없는 문단의 고침을 뺀다
 let files = [], cur = null, sel = null, zoom = 0, ignored = new Set();
 try { ignored = new Set(JSON.parse(localStorage.getItem('hwpTypoIgnore')) || []); } catch { }
 const shown = () => cur ? cur.hits.filter(h => $(h.level === 'sure' ? '#showSure' : '#showMaybe').checked) : [];
-function check(f){ f.hits = Checker.run(f.list.map(p => p.text), spell, ignored); for (const h of f.hits) { h.rects = rects(f.list[h.p], h.s, h.e); h.key = f.list[h.p].key; }
+function sheets(f){ // 표마다 칸의 자리와 글을 모은다
+  const tables = new Map(); f.list.forEach((p, i) => { const l = p.loc; if (!l?.path) return; const a = J(l.path), q = a.at(-1), k = [l.sec, l.para, JSON.stringify(a.slice(0, -1)), q.controlIndex].join('|'); if (!tables.has(k)) tables.set(k, {l, a, cells: new Map()}); const t = tables.get(k).cells; t.has(q.cellIndex) ? t.get(q.cellIndex).push(i) : t.set(q.cellIndex, [i]); });
+  const out = []; for (const {l, a, cells} of tables.values()) try { const path = c => JSON.stringify([...a.slice(0, -1), {...a.at(-1), cellIndex: c, cellParaIndex: 0}]), n = J(f.doc.getTableDimensionsByPath(l.sec, l.para, path(0))).cellCount, list = [];
+    for (let c = 0; c < n; c++){ const q = J(f.doc.getCellInfoByPath(l.sec, l.para, path(c))), ps = (cells.get(c) || []).sort((x, y) => J(f.list[x].loc.path).at(-1).cellParaIndex - J(f.list[y].loc.path).at(-1).cellParaIndex); list.push({r: q.row, c: q.col, rs: q.rowSpan, cs: q.colSpan, ps, text: ps.map(i => f.list[i].text.trim()).join(' ')}); }
+    { let u = ''; for (let k = l.para; k >= Math.max(0, l.para - 3); k--) try { u += ' ' + fullText(f.doc, {sec: l.sec, para: k}); } catch { } list.unit = u; } // 표 위의 (단위: 백만원)
+    out.push(list); } catch { } // 글상자 등 표가 아닌 것
+  return out;
+}
+function sumHits(f){ // 계산이 안 맞는 칸
+  return sheets(f).flatMap(cells => Calc.run(cells, (/단위[^)]*/.exec(cells.unit) || [''])[0])).flatMap(x => { for (const p of x.cell.ps){ const s = f.list[p].text.indexOf(x.now); if (s < 0) continue; const id = x.now + x.why; return f.fine?.has(id) ? [] : [{p, s, e: s + x.now.length, text: x.now, kind: '표 계산', level: 'maybe', fix: x.want, why: x.why, id}]; } return []; });
+}
+function check(f){ f.hits = Checker.run(f.list.map(p => p.text), spell, ignored); { const sum = sumHits(f); f.hits = [...f.hits.filter(h => !sum.some(x => x.p === h.p && x.s < h.e && h.s < x.e)), ...sum]; } for (const h of f.hits) { h.rects = rects(f.list[h.p], h.s, h.e); h.key = f.list[h.p].key; }
   f.hits = f.hits.filter(h => h.rects.length).sort((a, b) => a.rects[0].page - b.rects[0].page || a.rects[0].y - b.rects[0].y || a.rects[0].x - b.rects[0].x); }
 
 // 한 줄에 하나, 쉼표도 됨. 띄어 쓴 줄은 낱말로 나누되 법령 이름은 그대로 둔다
@@ -599,7 +611,7 @@ function pick(h){
   $('#detail').replaceChildren(el('b', {className: h.level === 'sure' ? 'sure' : 'maybe', textContent: h.free ? h.kind : `${h.level === 'sure' ? '오기' : '확인 필요'} · ${h.kind}`}), el('div', {className: 'w', textContent: face(h.text)}),
     h.fix ? el('div', {className: 'f', textContent: '→ ' + h.fix}) : box, ...tools, el('div', {textContent: h.why}),
     el('div', {className: 'sub', style: 'margin:6px 0'}, '문장: …' + text.slice(Math.max(0, h.s - 20), h.s), el('mark', {textContent: h.text}), text.slice(h.e, h.e + 20) + '…'),
-    h.free || /[?？]/.test(h.text) ? '' : el('button', {textContent: `‘${face(term)}’ 맞는 말 — 기억하기`, onclick(){
+    h.kind === '표 계산' ? el('button', {textContent: '맞는 숫자 — 표시 지우기', onclick(){ (cur.fine ??= new Set()).add(h.id); check(cur); sel = null; drawHits(); }}) : h.free || /[?？]/.test(h.text) ? '' : el('button', {textContent: `‘${face(term)}’ 맞는 말 — 기억하기`, onclick(){
       const hs = shown(), after = hs.slice(hs.indexOf(h) + 1);
       for (const w of term === h.text && !/사전|비슷|의심/.test(h.kind) ? [term] : Checker.learn(h.text)) ignored.add(w); keepTerms();
       const left = shown(), next = after.map(x => left.find(y => y.p === x.p && y.s === x.s)).find(Boolean);
