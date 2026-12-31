@@ -32,9 +32,12 @@ input.file{position:absolute;width:1px;height:1px;opacity:0}
 .hit:hover{background:#ff525266}.hit.m:hover{background:#ffb30066}
 .hit.ok{background:#2e9e5b33;border-bottom-color:#1b6e3c;pointer-events:none}
 .hit.tidy{background:#2f6fd022;border-bottom-color:#2f6fd0;pointer-events:none}
+.hit.odd{background:#8e44ad1f;border-bottom-color:#8e44ad}
+.hit.odd:hover{background:#8e44ad40}
 .hit.on{background:#ffe60088;outline:3px solid var(--accent);z-index:2}
 aside{background:#fff;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 #detail{padding:14px;border-bottom:1px solid var(--line);min-height:190px;overflow-wrap:anywhere}
+#detail{max-height:72%;overflow:auto;flex:none}
 #detail .w{font-size:18px;font-weight:700;margin:2px 0}
 .tidyRow{display:flex;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 .tidyRow>div{flex:1;min-width:0}
@@ -69,6 +72,7 @@ textarea{width:100%;font:inherit;padding:8px;margin-bottom:10px;border:1px solid
 .card:has(:checked){border-color:var(--accent);background:var(--soft)}
 header button,header .btn{padding:5px 8px}
 header{gap:7px 8px}
+.tidyRow select{padding:2px 4px;font-size:13px;max-width:100%}
 header h1{font-size:16px}
 [hidden]{display:none!important}
 @media(max-width:800px){body{grid-template:auto 1fr 42%/1fr}header{grid-column:1}aside{border-left:0;border-top:1px solid var(--line)}#detail{min-height:0}}
@@ -83,7 +87,7 @@ header h1{font-size:16px}
   <label class="chk maybe"><input type="checkbox" id="showMaybe" checked>확인 필요 <span id="nMaybe">0</span></label>
   <span id="msg" role="status"></span>
   <span class="gap"></span>
-  <button id="look">서식 통일</button><button id="tidy">문서 정리</button>
+  <button id="odd" title="같은 항목인데 글꼴·크기·간격·기호가 다른 곳을 찾습니다">다른 곳 찾기</button><button id="look">서식 통일</button><button id="tidy">문서 정리</button>
   <button id="undo" disabled>되돌리기</button><button id="save" class="btn main" disabled>수정본 저장</button>
   <button id="prev" title="이전 (↑)" disabled>◀ 이전</button><button id="next" title="다음 (↓)" disabled>다음 ▶</button>
   <button id="out" aria-label="축소">−</button><button id="fit">맞춤</button><button id="in" aria-label="확대">＋</button>
@@ -19762,18 +19766,18 @@ function openHwp(u){
   const faceName = r => { const n = dv(r.data).getUint16(1, true); return new TextDecoder('utf-16le').decode(r.data.subarray(3, 3 + n * 2)); };
   const chars = of(21), paras = of(25), bullets = of(24), secs = [], list = [], pages = [], fontAt = new Map(), made = new Map();
   for (const f of file.list.filter(x => /^BodyText\/Section\d+$/.test(x.path || '')).sort((a, b) => a.path.match(/\d+/)[0] - b.path.match(/\d+/)[0])){
-    const body = records(bodyOf(file.list, f)), ctrls = []; secs.push({f, body});
+    const body = records(bodyOf(file.list, f)), ctrls = [], sec = secs.length; let top = -1; secs.push({f, body});
     for (let i = 0; i < body.length; i++){ const r = body[i];
       while (ctrls.length && ctrls.at(-1).level >= r.level) ctrls.pop();
       if (r.tag === 71) ctrls.push({level: r.level, id: String.fromCharCode(...r.data.subarray(0, 4)).split('').reverse().join(''), cells: false});
       else if (r.tag === 77 && ctrls.length) ctrls.at(-1).cells = true; // 표 정보 뒤의 문단은 칸, 앞은 캡션
       else if (r.tag === 73){ r.data = r.data.slice(); pages.push(r); }
-      else if (r.tag === 66){ const own = []; for (let k = i + 1; k < body.length && body[k].tag >= 67 && body[k].tag <= 70; k++) own.push(body[k]);
+      else if (r.tag === 66){ if (!r.level) top++; const own = []; for (let k = i + 1; k < body.length && body[k].tag >= 67 && body[k].tag <= 70; k++) own.push(body[k]);
         r.data = r.data.slice(); const v = dv(r.data), t = own.find(x => x.tag === 67), c = own.find(x => x.tag === 68), id = v.getUint16(8, true), runs = [];
         if (c){ c.data = c.data.slice(); const cd = dv(c.data); for (let p = 0; p + 8 <= c.data.length; p += 8) runs.push({at: cd.getUint32(p, true), text: '', id: cd.getUint32(p + 4, true), set(n){ this.id = n; cd.setUint32(p + 4, n, true); }}); }
-        if (t && runs.length){ const w = units(t.data); let q = 0; for (let x = 0; x < w.length;){ const ch = w[x], big = ch < 32 && LONG.test(ch); while (runs[q + 1] && runs[q + 1].at <= x) q++; runs[q].text += ch >= 32 ? String.fromCharCode(ch) : ch === 9 || ch === 10 || ch === 30 || ch === 31 ? ' ' : ''; x += big ? 8 : 1; } }
+        if (t && runs.length){ const w = units(t.data); let q = 0; for (let x = 0; x < w.length;){ const ch = w[x], big = ch < 32 && LONG.test(ch); while (runs[q + 1] && runs[q + 1].at <= x) q++; runs[q].text += ch >= 32 ? String.fromCharCode(ch) : ch === 9 || ch === 10 || ch === 30 || ch === 31 ? '\u00a0' : ''; x += big ? 8 : 1; } }
         const pd = paras[id] && dv(paras[id].data), b = pd && (pd.getUint32(0, true) >>> 23 & 3) === 3 && bullets[pd.getUint16(30, true) - 1];
-        list.push({runs, text: runs.map(x => x.text).join(''), para: id, set(n){ this.para = n; v.setUint16(8, n, true); }, bullet: b && b.data.length >= 14 ? String.fromCharCode(dv(b.data).getUint16(12, true)) : '',
+        list.push({sec, top, deep: r.level > 0, runs, text: runs.map(x => x.text).join(''), para: id, set(n){ this.para = n; v.setUint16(8, n, true); }, bullet: b && b.data.length >= 14 ? String.fromCharCode(dv(b.data).getUint16(12, true)) : '',
           where: ctrls.some(x => SKIP.test(x.id)) ? 'skip' : ctrls.some(x => x.id === 'tbl ' && x.cells) ? 'table' : 'body'}); }
     }
   }
@@ -19802,18 +19806,18 @@ function openHwp(u){
 const NS = {hh: 'http://www.hancom.co.kr/hwpml/2011/head', hc: 'http://www.hancom.co.kr/hwpml/2011/core'}, LANGS = ['hangul', 'latin', 'hanja', 'japanese', 'other', 'symbol', 'user'], MARGIN = {left: 'left', indent: 'intent', before: 'prev', after: 'next'};
 const kids = (e, n) => [...e.children].filter(c => c.localName === n), kid = (e, n) => kids(e, n)[0], all = (e, n) => [...e.getElementsByTagNameNS('*', n)];
 const half = e => { for (let a = e.parentElement; a; a = a.parentElement) if (a.localName === 'case') return 100; return 200; }; // 여백을 두 벌(1pt=100, 1pt=200)로 저장한다
-const inner = t => [...t.childNodes].map(n => n.nodeType === 3 || n.nodeType === 4 ? n.data : n.nodeType !== 1 ? '' : /^(tab|nbSpace|fwSpace|lineBreak)$/.test(n.localName) ? ' ' : inner(n)).join('');
+const inner = t => [...t.childNodes].map(n => n.nodeType === 3 || n.nodeType === 4 ? n.data : n.nodeType !== 1 ? '' : /^(tab|nbSpace|fwSpace|lineBreak)$/.test(n.localName) ? '\u00a0' : inner(n)).join('');
 async function openHwpx(u){
   const zip = readZip(u), parse = async f => { const s = new TextDecoder().decode(await unzip(f)), dom = new DOMParser().parseFromString(s, 'application/xml'); if (dom.getElementsByTagName('parsererror').length) throw Error('암호가 걸려 있거나 손상된 문서입니다.'); return {f, dom, decl: (s.match(/^\uFEFF?<\?xml[^>]*\?>/) || [''])[0]}; };
   const hf = zip.find(f => f.name === 'Contents/header.xml'), sf = zip.filter(f => /^Contents\/section\d+\.xml$/.test(f.name)).sort((a, b) => a.name.match(/\d+/)[0] - b.name.match(/\d+/)[0]); if (!hf || !sf.length) throw Error('HWPX 문서 구조를 찾을 수 없습니다.');
   const head = await parse(hf), secs = []; for (const f of sf) secs.push(await parse(f));
   const byId = n => new Map(all(head.dom, n).map(e => [e.getAttribute('id'), e])), chars = byId('charPr'), paras = byId('paraPr'), bullets = byId('bullet'), fontAt = new Map(), made = new Map();
   const hangul = new Map(all(head.dom, 'fontface').filter(x => x.getAttribute('lang') === 'HANGUL').flatMap(x => kids(x, 'font').map(f => [f.getAttribute('id'), f])));
-  const list = secs.flatMap(s => all(s.dom, 'p').filter(p => /paragraph$/.test(p.namespaceURI)).map(p => {
+  const list = secs.flatMap((s, sec) => { let top = -1; return all(s.dom, 'p').filter(p => /paragraph$/.test(p.namespaceURI)).map(p => { const deep = p.parentElement !== s.dom.documentElement; if (!deep) top++;
     const runs = kids(p, 'run').map(e => ({text: kids(e, 't').map(inner).join(''), id: e.getAttribute('charPrIDRef'), set(n){ this.id = n; e.setAttribute('charPrIDRef', n); }})); let where = 'body';
     for (let a = p.parentElement; a; a = a.parentElement){ if (/^(header|footer|footNote|endNote|drawText|hiddenComment)$/.test(a.localName)){ where = 'skip'; break; } if (a.localName === 'tc') where = 'table'; }
     const id = p.getAttribute('paraPrIDRef'), h = paras.get(id) && kid(paras.get(id), 'heading'), b = h?.getAttribute('type') === 'BULLET' && bullets.get(h.getAttribute('idRef'));
-    return {runs, where, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }));
+    return {sec, top, deep, runs, where, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }); });
   const fonts = face => { if (!fontAt.has(face)){ const ids = {}; for (const g of all(head.dom, 'fontface')){ const fs = kids(g, 'font'); let f = fs.find(x => x.getAttribute('face') === face);
     if (!f){ f = head.dom.createElementNS(NS.hh, 'hh:font'); for (const [k, v] of [['id', Math.max(-1, ...fs.map(x => +x.getAttribute('id'))) + 1], ['face', face], ['type', HFT.test(face) ? 'HFT' : 'TTF'], ['isEmbedded', 0]]) f.setAttribute(k, v); g.append(f); g.setAttribute('fontCnt', fs.length + 1); }
     ids[g.getAttribute('lang').toLowerCase()] = f.getAttribute('id'); } fontAt.set(face, ids); } return fontAt.get(face); };
@@ -19859,9 +19863,9 @@ function smallRuns(d, p, bold, form){ // 괄호 속(제목류는 쌍점 뒤도) 
     if (total && d.size(x.id) < max && inside * 2 >= total) out.add(x); }
   return out;
 }
-async function apply(u, form, over){ // → {bytes, n: 서식을 맞춘 문단 수}
+async function apply(u, form, over, only){ // only: 문단 번호 → 맞출 항목들. 없으면 전부 // → {bytes, n: 서식을 맞춘 문단 수}
   const d = await open(u), before = JSON.stringify(d.list.map(p => p.text)), cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])); let n = 0;
-  d.list.forEach((p, i) => { const r = rules.get(cls[i]); if (!r) return; n++; const small = smallRuns(d, p, r.bold === 'on', form); p.set(d.makePara(p.para, r)); for (const x of p.runs) if (!small.has(x)) x.set(d.makeChar(x.id, r)); });
+  d.list.forEach((p, i) => { let r = rules.get(cls[i]); if (!r || only && !only.has(i)) return; n++; const small = smallRuns(d, p, r.bold === 'on', form); if (only){ const ks = [...only.get(i)].sort(), q = {...r, id: r.id + ks}; for (const [k] of COLS) if (!ks.includes(k)) q[k] = ''; r = q; } p.set(d.makePara(p.para, r)); for (const x of p.runs) if (!small.has(x)) x.set(d.makeChar(x.id, r)); });
   for (const k in PAGE) if (has(form.page[k])) d.setMargin(k, Math.round(form.page[k] * MM));
   const bytes = await d.bytes(); if (JSON.stringify((await open(bytes)).list.map(p => p.text)) !== before) throw Error('글자 내용이 달라져 적용하지 않았습니다.'); return {bytes, n};
 }
@@ -19873,6 +19877,21 @@ function extract(d, form){ // 기준 문서에서 구분별로 가장 많이 쓰
     for (const k in tally) r[k] = top(tally[k])[0]; if (tally.bold?.size > 1){ const [v, w] = top(tally.bold); r.bold = v === 'on' && w / [...tally.bold.values()].reduce((a, b) => a + b) >= .9 ? 'on' : ''; } }
   for (const k in PAGE) if (has(d.margin(k))) out.page[k] = Math.round(d.margin(k) / MM * 10) / 10;
   return {form: out, found};
+}
+
+/* ── 서로 다른 곳 찾기: 같은 구분끼리 비교한다 ── */
+const CHAR = ['font', 'size', 'bold', 'ratio', 'spacing'], ONE = /^[○◯◦ㅇo\-–―·※*□■❏❑▶]$/;
+const HEAD = /^([\s\u3000]*)([○◯◦ㅇo\-–―·※*□■❏❑▶]|\d+[.)]|\(\d+\)|[가-하][.)]|\([가-하]\)|[①-⑳㉮-㉻]|[Ⅰ-Ⅻ]\.?)([\s\u3000]*)/;
+function odd(d, form, over, textOf){ // → {found: [{i, id, key, now, to}], tally: 구분|항목 → 값마다 문단 수}
+  const cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])), found = [], heads = new Map(), mine = [], tally = new Map();
+  d.list.forEach((p, i) => { const r = rules.get(cls[i]); if (!r) return; const seen = new Set(), put = (key, now) => { const k = key + '|' + now; if (has(now) && !seen.has('=' + k)){ seen.add('=' + k); const t = tally.get(r.id + '|' + key) || tally.set(r.id + '|' + key, new Map()).get(r.id + '|' + key); t.set(now, (t.get(now) || 0) + 1); } if (has(r[key]) && has(now) && now !== r[key] && !seen.has(k)){ seen.add(k); found.push({i, id: r.id, key, now, to: r[key]}); } }, small = smallRuns(d, p, r.bold === 'on', form);
+    for (const x of p.runs) if (x.text.trim() && !small.has(x)){ const c = d.char(x.id); for (const k of CHAR) if (/[\p{L}\p{N}]/u.test(x.text) || k === 'size') put(k, c[k]); }
+    const q = d.para(p.para); for (const k of ['line', 'align', 'left', 'indent', 'before', 'after']) put(k, q[k]);
+    if (r.fixed || p.where !== 'body' || p.bullet || /^[\s\u3000]*\S{0,4}[ \u3000]*\u00a0/.test(p.text)) return; // 탭·고정폭 빈칸으로 띄운 줄은 글자로 고칠 수 없다
+    const t = textOf(p, i), m = t === null ? null : HEAD.exec(t); if (!m || !m[0].trim() || m[0].length === t.length) return;
+    const one = ONE.test(m[2]), k = m[1] + '\n' + (one ? m[2] : '') + '\n' + m[3], h = heads.get(r.id) || heads.set(r.id, new Map()).get(r.id); h.set(k, (h.get(k) || 0) + 1); mine.push({i, id: r.id, k, m, one}); });
+  for (const {i, id, k, m, one} of mine){ const best = [...heads.get(id)].filter(x => !!x[0].split('\n')[1] === one).sort((a, b) => b[1] - a[1])[0][0]; if (best === k) continue; const [a, b, c] = best.split('\n'); found.push({i, id, key: 'head', now: m[0], to: a + (one ? b : m[2]) + c}); }
+  return {found, tally};
 }
 
 /* ── 양식 ── */
@@ -19915,7 +19934,7 @@ function check(f){
     for (const [k, , lo, hi] of COLS) q[k] = lo === undefined ? s(r[k]) : num(r[k], lo, hi); if (!(q.bold in BOLD)) q.bold = ''; if (!(q.align in ALIGNS)) q.align = ''; o.rules.push(q); });
   return o;
 }
-return {open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
+return {odd, open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
 })();
 </script>
 <script>
@@ -20129,10 +20148,54 @@ function unsettled(f){ // 정리한 뒤에도 맨 윗줄에서 시작하지 않�
 }
 /* ── 서식 통일 ── */
 const {has} = Form, keepText = steps => { for (let s; (s = steps.find(s => s.fmt));) steps = without(steps, s); return steps; }; // 정리는 서식이 바뀌면 다시 해야 하므로 뺀다
-async function restyle(f, form){ // 원본에 양식을 입히고, 고친 글자를 그 위에 다시 얹는다
-  const base = f.past[0]?.bytes || f.bytes, was = {bytes: f.bytes, steps: f.steps}, r = await Form.apply(base, form, f.over), steps = keepText(f.steps);
-  try { f.bytes = r.bytes; rebuild(f, steps); f.past.push({...was, at: f.steps.length}); Object.assign(f, layout(f.doc)); check(f); } catch (e) { f.bytes = was.bytes; rebuild(f, was.steps); throw e; }
+async function restyle(f, form, only){ // 원본에 양식을 입히고, 고친 글자를 그 위에 다시 얹는다
+  const base = only ? f.bytes : f.past[0]?.bytes || f.bytes, was = {bytes: f.bytes, steps: f.steps}, r = await Form.apply(base, form, f.over, only), steps = keepText(f.steps);
+  try { f.bytes = r.bytes; rebuild(f, steps); f.past.push({...was, at: f.steps.length}); } catch (e) { f.bytes = was.bytes; rebuild(f, was.steps); throw e; }
   return r.n;
+}
+/* ── 다른 곳 찾기: 여러 팀이 이어 쓴 문서에서 같은 항목끼리 다른 모양을 찾는다 ── */
+const ODD = {font: '글꼴', size: '크기', bold: '굵기', ratio: '장평', spacing: '자간', line: '줄 간격', align: '정렬', left: '왼쪽 여백', indent: '첫 줄', before: '문단 위 간격', after: '문단 아래 간격', head: '기호·띄어쓰기'}, LOOSE = new Set(['spacing', 'ratio', 'indent']);
+let oddBase = 'most', oddPick = new Map(); // oddPick: 구분|항목 → 직접 고른 값
+const oddShow = (k, v) => k === 'font' ? v : k === 'bold' ? Form.BOLD[v] : k === 'align' ? Form.ALIGNS[v] : k === 'head' ? '‘' + v.replace(/[\s\u3000]/g, '␣') + '’' : v + (/^(line|ratio|spacing)$/.test(k) ? '%' : 'pt');
+async function findOdd(f){
+  const d = await Form.open(f.bytes), want = oddBase === 'most' ? Form.extract(d, form).form : structuredClone(form), ops = f.steps.flat().filter(e => e.del), nth = new Map(), key = p => p.sec + '|' + p.para + '|' + p.text.replace(/\s/g, '');
+  const cells = new Map(); for (const q of f.list) if (q.loc?.path){ const k = key({sec: q.loc.sec, para: q.loc.para, text: fullText(f.doc, q.loc)}); cells.has(k) ? cells.get(k).push(q) : cells.set(k, [q]); }
+  const body = new Map(f.list.filter(q => q.loc && !q.loc.path).map(q => [q.loc.sec + '|' + q.loc.para, q])); let team = '', area = ''; for (const r of want.rules) for (const k in ODD) if (oddPick.has(r.id + '|' + k)) r[k] = oddPick.get(r.id + '|' + k);
+  const spot = d.list.map(p => { const t = /【\s*(.+?)\s*】/.exec(p.text); if (t && p.where !== 'skip'){ team = t[1]; area = ''; } const s = p.where === 'body' && /^\s*[<〈]\s*([^<>〈〉]{1,20}?)\s*[>〉]\s*$/.exec(p.text); if (s) area = `<${s[1]}>`; const place = [team, area].filter(Boolean).join(' '); let l = {sec: p.sec, para: p.top}; for (const e of ops) if (!e.n) l = moved(l, '||||', e.loc, -1)[0]; // 정리하며 지운 빈 줄만큼 당긴다
+    if (!p.deep) return {team: place, q: body.get(l.sec + '|' + l.para)}; const k = key({...l, text: p.text}), n = nth.get(k) || 0; if (p.where === 'table') nth.set(k, n + 1); return {team: place, q: p.where === 'table' ? cells.get(k)?.[n] : null}; });
+  const {found, tally} = Form.odd(d, want, f.over, (p, i) => { const q = spot[i].q; return q ? fullText(f.doc, q.loc) : null; }), groups = new Map(), names = new Map(want.rules.map(r => [r.id, r.name]));
+  for (const x of found){ const k = x.id + '|' + x.key; if (!groups.has(k)) groups.set(k, {id: x.id, key: x.key, k, name: names.get(x.id), to: x.to, tally: tally.get(k), list: []}); groups.get(k).list.push({...x, ...spot[x.i]}); }
+  return {want, groups: [...groups.values()].sort((a, b) => LOOSE.has(a.key) - LOOSE.has(b.key) || a.list[0].i - b.list[0].i)};
+}
+function headEdit(f, x){ // 앞머리(띄어쓰기·기호)에서 다른 글자만 바꾼다
+  const was = [...x.now], now = [...x.to]; let a = 0, b = was.length, z = now.length; while (a < b && a < z && was[a] === now[a]) a++; while (b > a && z > a && was[b - 1] === now[z - 1]){ b--; z--; }
+  if (a === b){ if (a) a--; else { b++; z++; } } return {loc: x.q.loc, key: x.q.key, o: a, old: was.slice(a, b).join(''), text: now.slice(a, z).join('')};
+}
+async function fixOdd(f, r, list){ // list: 고칠 곳들
+  if (f.locked) return say(`${f.locked}라 여기서 고칠 수 없습니다.`, true); say('고치는 중입니다…'); await wait(); const tidied = f.steps.some(s => s.fmt), n = f.steps.length, before = f.past.length;
+  try { const looks = list.filter(x => x.key !== 'head'), heads = list.filter(x => x.key === 'head');
+    if (heads.length){ const step = Object.assign(heads.map(x => headEdit(f, x)), {from: '기호·띄어쓰기', to: `${heads.length}곳 맞춤`}); f.doc.beginBatch(); try { for (const e of step) edit(f.doc, e); } finally { f.doc.endBatch(); } f.steps.push(step); }
+    if (looks.length){ const only = new Map(); for (const x of looks) only.has(x.i) ? only.get(x.i).add(x.key) : only.set(x.i, new Set([x.key])); await restyle(f, {...r.want, page: {}}, only); }
+  } catch (e) { console.error(e); if (f.past.length > before){ f.bytes = f.past[before].bytes; f.past.length = before; } rebuild(f, f.steps.slice(0, n)); refresh(f); return say('고치지 못했습니다. 원래대로 두었습니다.', true); }
+  sel = null; refresh(f); await oddList(); say(`다른 곳 ${new Set(list.map(x => x.i)).size}개 문단을 맞췄습니다.${tidied && f.past.length > before ? ' 문서 정리는 다시 눌러 주세요.' : ''}`);
+}
+async function oddList(){
+  const f = cur; let r; try { r = await findOdd(f); } catch (e) { console.error(e); return say('서식을 비교하지 못했습니다. (까닭: ' + (e.message || e) + ')', true); } if (f !== cur) return;
+  const main = r.groups.filter(g => !LOOSE.has(g.key)).flatMap(g => g.list), change = (k, now, to) => `${ODD[k]} ${oddShow(k, now)} → ${oddShow(k, to)}`;
+  const go = x => { for (const b of document.querySelectorAll('.odd.on')) b.classList.remove('on'); const c = x.q?.at.find(Boolean); if (!c) return say('화면에서 자리를 찾지 못한 곳입니다.', true); goTo(f, c); for (const b of document.querySelectorAll('.odd')) if (b.at === x.i) b.classList.add('on'); };
+  const row = g => { let at = 0; const teams = new Map(), vals = new Map(); for (const x of g.list){ teams.set(x.team, (teams.get(x.team) || 0) + 1); vals.set(x.now, (vals.get(x.now) || 0) + 1); } const n = g.list.length, all = g.tally && new Map([[g.to, 0], ...[...g.tally].sort((a, b) => b[1] - a[1])]);
+    const goal = !all ? el('b', {textContent: oddShow(g.key, g.to)}) : choose(Object.fromEntries([...all].map(([v, c]) => ['=' + v, `${oddShow(g.key, v)} (${c}곳)`])), '=' + g.to, v => { oddPick.set(g.k, [...all.keys()].find(x => '=' + x === v)); oddList(); }, '맞출 값');
+    return el('div', {className: 'tidyRow'}, el('div', {}, el('b', {textContent: `${g.name} · ${ODD[g.key]} ${n}곳`}), el('div', {textContent: [...vals].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([v]) => oddShow(g.key, v)).join(', ') + (vals.size > 4 ? ` 등 ${vals.size}가지` : '')}), el('div', {}, '→ ', goal), el('div', {className: 'sub', textContent: [...teams].map(([t, k]) => t ? `${t} ${k}` : '').filter(Boolean).join(', ')})),
+      el('button', {textContent: '보기', title: '누를 때마다 다음 곳', onclick(){ go(g.list[at]); at = (at + 1) % n; this.textContent = n > 1 ? `다음 ${at + 1}/${n}` : '보기'; }}), el('button', {textContent: '맞추기', onclick: () => fixOdd(f, r, g.list)})); };
+  const base = choose({most: '이 문서에서 가장 많이 쓴 모양', form: preset === 'mine' ? '내 양식' : Form.PRESETS[preset].name + ' 양식'}, oddBase, v => { oddBase = v; oddPick.clear(); oddList(); }, '비교 기준'), tight = r.groups.filter(g => LOOSE.has(g.key));
+  $('#detail').replaceChildren(el('b', {textContent: main.length || tight.length ? `서로 다른 곳 ${r.groups.length}가지` : '서로 다른 곳이 없습니다.'}), el('div', {}, '기준: ', base), ...(main.length ? [el('button', {className: 'btn main', id: 'oddAll', style: 'margin:8px 0', textContent: '모두 맞추기', onclick: () => fixOdd(f, r, main)})] : []), ' ', el('button', {textContent: '닫기', style: 'margin:8px 0', onclick: () => { sel = null; drawHits(); }}),
+    ...r.groups.filter(g => !LOOSE.has(g.key)).map(row), ...(tight.length ? [el('div', {className: 'sub', style: 'margin-top:10px', textContent: '아래는 줄을 맞추려고 일부러 조절한 곳일 수 있어 ‘모두 맞추기’에서 뺐습니다.'}), ...tight.map(row)] : [])); $('#detail').scrollTop = 0;
+  for (const b of document.querySelectorAll('.hit.odd')) b.remove(); const by = new Map(); for (const g of r.groups) for (const x of g.list) by.has(x.i) ? by.get(x.i).push(x) : by.set(x.i, [x]);
+  for (const [i, xs] of by) if (xs[0].q) for (const c of rects(xs[0].q, 0, xs[0].q.at.length)){ const p = f.pages[c.page], b = el('button', {className: 'hit odd', title: xs.map(x => change(x.key, x.now, x.to)).join('\n'), onclick: () => { oddOne(f, r, xs); go(xs[0]); }}); b.at = i;
+    Object.assign(b.style, {left: c.x / p.w * 100 + '%', top: (c.y - 1) / p.h * 100 + '%', width: Math.max(c.w, 6) / p.w * 100 + '%', height: (c.h + 4) / p.h * 100 + '%'}); const pg = $('#view').children[c.page], img = pg.querySelector('img'); img ? img.after(b) : pg.prepend(b); }
+}
+function oddOne(f, r, xs){ // 누른 문단 하나
+  $('#detail').replaceChildren(el('b', {textContent: brief(xs[0].q.text)}), el('div', {className: 'sub', textContent: xs[0].team}), ...xs.map(x => el('div', {className: 'tidyRow'}, el('div', {textContent: `${ODD[x.key]} ${oddShow(x.key, x.now)} → ${oddShow(x.key, x.to)}`}), el('button', {textContent: '이곳만 맞추기', onclick: () => fixOdd(f, r, [x])}))), el('button', {textContent: '◀ 목록', style: 'margin-top:8px', onclick: oddList}));
 }
 async function toHwpx(u){ // 엔진으로 바꾼 뒤 글자가 모두 그대로인지 본다
   const fail = t => Object.assign(Error(t), {convert: true}); let doc, out;
@@ -20173,8 +20236,8 @@ async function drawParas(){ // 원본 문단마다 어떤 구분으로 보는지
 async function runForm(){
   const list = $('#fAll').checked ? files.filter(f => !f.locked) : [cur], home = cur, bad = []; let n = 0, res = ''; if (cur.locked && !$('#fAll').checked) return note(`${cur.locked}라 여기서 고칠 수 없습니다.`, true);
   $('#formBox').close(); for (const f of list){ say(`서식을 맞추는 중입니다… ${f.name}`); await wait();
-    try { n += await restyle(f, form); if ($('#fTidy').checked){ cur = f; show(f); await tidy(tidyOpts()); res = $('#msg').textContent; } } catch (e) { console.error(e); bad.push(`${f.name}(${e.message || e})`); } }
-  if (cur !== home || !$('#fTidy').checked) show(home); say([n && `서식 맞춤: ${list.length > 1 ? `문서 ${list.length - bad.length}개 · ` : ''}문단 ${n}개`, n && list.length === 1 && res, bad.length && `맞추지 못함: ${bad.join(', ')}`].filter(Boolean).join(' · '), bad.length > 0);
+    try { n += await restyle(f, form); if ($('#fTidy').checked){ cur = f; refresh(f); show(f); await tidy(tidyOpts()); res = $('#msg').textContent; } } catch (e) { console.error(e); bad.push(`${f.name}(${e.message || e})`); } }
+  if (!$('#fTidy').checked) for (const f of list){ Object.assign(f, layout(f.doc)); check(f); } if (cur !== home || !$('#fTidy').checked) show(home); say([n && `서식 맞춤: ${list.length > 1 ? `문서 ${list.length - bad.length}개 · ` : ''}문단 ${n}개`, n && list.length === 1 && res, bad.length && `맞추지 못함: ${bad.join(', ')}`].filter(Boolean).join(' · '), bad.length > 0);
 }
 async function tidy(o){
   const f = cur; if (f.locked) return say(`${f.locked}라 여기서 고칠 수 없습니다.`, true); say('문서를 정리하는 중입니다…'); await wait();
@@ -20374,6 +20437,7 @@ $('#tidy').onclick = () => cur ? $('#tidyBox').showModal() : say('먼저 파일�
 $('#tidyClose').onclick = () => $('#tidyBox').close();
 const tidyOpts = () => ({tail: $('#tTail').checked, max: +$('#tMax').value, limit: +$('#tLimit').value, page: $('#tPage').checked, line: +$('#tLine').value, head: $('#tHead').checked, top: $('#tTop').checked});
 $('#tidyGo').onclick = () => { $('#tidyBox').close(); tidy(tidyOpts()); };
+$('#odd').onclick = async () => { if (!cur) return say('먼저 파일을 여세요.', true); oddPick.clear(); say('비교하는 중입니다…'); await wait(); say(''); await oddList(); };
 $('#look').onclick = () => { if (!cur) return say('먼저 파일을 여세요.', true); note(''); $('#fAllBox').hidden = files.length < 2; if (files.length < 2) $('#fAll').checked = false; $('#fHwpx').hidden = cur.bytes[0] !== 0xD0 || !!cur.locked; drawPresets(); drawForm(); $('#formBox').showModal(); drawParas(); };
 $('#fClose').onclick = () => $('#formBox').close(); $('#fGo').onclick = runForm; $('#fHwpx').onclick = () => { $('#formBox').close(); saveDoc(true); }; $('#fPv').ontoggle = drawParas;
 for (const [id, k] of [['#fTitle', 'title'], ['#fTable', 'table'], ['#fSmall', 'small']]) $(id).onchange = e => { form[k] = e.target.checked; formChanged(); };

@@ -32,9 +32,12 @@ input.file{position:absolute;width:1px;height:1px;opacity:0}
 .hit:hover{background:#ff525266}.hit.m:hover{background:#ffb30066}
 .hit.ok{background:#2e9e5b33;border-bottom-color:#1b6e3c;pointer-events:none}
 .hit.tidy{background:#2f6fd022;border-bottom-color:#2f6fd0;pointer-events:none}
+.hit.odd{background:#8e44ad1f;border-bottom-color:#8e44ad}
+.hit.odd:hover{background:#8e44ad40}
 .hit.on{background:#ffe60088;outline:3px solid var(--accent);z-index:2}
 aside{background:#fff;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 #detail{padding:14px;border-bottom:1px solid var(--line);min-height:190px;overflow-wrap:anywhere}
+#detail{max-height:72%;overflow:auto;flex:none}
 #detail .w{font-size:18px;font-weight:700;margin:2px 0}
 .tidyRow{display:flex;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 .tidyRow>div{flex:1;min-width:0}
@@ -69,6 +72,7 @@ textarea{width:100%;font:inherit;padding:8px;margin-bottom:10px;border:1px solid
 .card:has(:checked){border-color:var(--accent);background:var(--soft)}
 header button,header .btn{padding:5px 8px}
 header{gap:7px 8px}
+.tidyRow select{padding:2px 4px;font-size:13px;max-width:100%}
 header h1{font-size:16px}
 [hidden]{display:none!important}
 @media(max-width:800px){body{grid-template:auto 1fr 42%/1fr}header{grid-column:1}aside{border-left:0;border-top:1px solid var(--line)}#detail{min-height:0}}
@@ -83,7 +87,7 @@ header h1{font-size:16px}
   <label class="chk maybe"><input type="checkbox" id="showMaybe" checked>확인 필요 <span id="nMaybe">0</span></label>
   <span id="msg" role="status"></span>
   <span class="gap"></span>
-  <button id="look">서식 통일</button><button id="tidy">문서 정리</button>
+  <button id="odd" title="같은 항목인데 글꼴·크기·간격·기호가 다른 곳을 찾습니다">다른 곳 찾기</button><button id="look">서식 통일</button><button id="tidy">문서 정리</button>
   <button id="undo" disabled>되돌리기</button><button id="save" class="btn main" disabled>수정본 저장</button>
   <button id="prev" title="이전 (↑)" disabled>◀ 이전</button><button id="next" title="다음 (↓)" disabled>다음 ▶</button>
   <button id="out" aria-label="축소">−</button><button id="fit">맞춤</button><button id="in" aria-label="확대">＋</button>
@@ -322,10 +326,54 @@ function unsettled(f){ // 정리한 뒤에도 맨 윗줄에서 시작하지 않�
 }
 /* ── 서식 통일 ── */
 const {has} = Form, keepText = steps => { for (let s; (s = steps.find(s => s.fmt));) steps = without(steps, s); return steps; }; // 정리는 서식이 바뀌면 다시 해야 하므로 뺀다
-async function restyle(f, form){ // 원본에 양식을 입히고, 고친 글자를 그 위에 다시 얹는다
-  const base = f.past[0]?.bytes || f.bytes, was = {bytes: f.bytes, steps: f.steps}, r = await Form.apply(base, form, f.over), steps = keepText(f.steps);
-  try { f.bytes = r.bytes; rebuild(f, steps); f.past.push({...was, at: f.steps.length}); Object.assign(f, layout(f.doc)); check(f); } catch (e) { f.bytes = was.bytes; rebuild(f, was.steps); throw e; }
+async function restyle(f, form, only){ // 원본에 양식을 입히고, 고친 글자를 그 위에 다시 얹는다
+  const base = only ? f.bytes : f.past[0]?.bytes || f.bytes, was = {bytes: f.bytes, steps: f.steps}, r = await Form.apply(base, form, f.over, only), steps = keepText(f.steps);
+  try { f.bytes = r.bytes; rebuild(f, steps); f.past.push({...was, at: f.steps.length}); } catch (e) { f.bytes = was.bytes; rebuild(f, was.steps); throw e; }
   return r.n;
+}
+/* ── 다른 곳 찾기: 여러 팀이 이어 쓴 문서에서 같은 항목끼리 다른 모양을 찾는다 ── */
+const ODD = {font: '글꼴', size: '크기', bold: '굵기', ratio: '장평', spacing: '자간', line: '줄 간격', align: '정렬', left: '왼쪽 여백', indent: '첫 줄', before: '문단 위 간격', after: '문단 아래 간격', head: '기호·띄어쓰기'}, LOOSE = new Set(['spacing', 'ratio', 'indent']);
+let oddBase = 'most', oddPick = new Map(); // oddPick: 구분|항목 → 직접 고른 값
+const oddShow = (k, v) => k === 'font' ? v : k === 'bold' ? Form.BOLD[v] : k === 'align' ? Form.ALIGNS[v] : k === 'head' ? '‘' + v.replace(/[\s\u3000]/g, '␣') + '’' : v + (/^(line|ratio|spacing)$/.test(k) ? '%' : 'pt');
+async function findOdd(f){
+  const d = await Form.open(f.bytes), want = oddBase === 'most' ? Form.extract(d, form).form : structuredClone(form), ops = f.steps.flat().filter(e => e.del), nth = new Map(), key = p => p.sec + '|' + p.para + '|' + p.text.replace(/\s/g, '');
+  const cells = new Map(); for (const q of f.list) if (q.loc?.path){ const k = key({sec: q.loc.sec, para: q.loc.para, text: fullText(f.doc, q.loc)}); cells.has(k) ? cells.get(k).push(q) : cells.set(k, [q]); }
+  const body = new Map(f.list.filter(q => q.loc && !q.loc.path).map(q => [q.loc.sec + '|' + q.loc.para, q])); let team = '', area = ''; for (const r of want.rules) for (const k in ODD) if (oddPick.has(r.id + '|' + k)) r[k] = oddPick.get(r.id + '|' + k);
+  const spot = d.list.map(p => { const t = /【\s*(.+?)\s*】/.exec(p.text); if (t && p.where !== 'skip'){ team = t[1]; area = ''; } const s = p.where === 'body' && /^\s*[<〈]\s*([^<>〈〉]{1,20}?)\s*[>〉]\s*$/.exec(p.text); if (s) area = `<${s[1]}>`; const place = [team, area].filter(Boolean).join(' '); let l = {sec: p.sec, para: p.top}; for (const e of ops) if (!e.n) l = moved(l, '||||', e.loc, -1)[0]; // 정리하며 지운 빈 줄만큼 당긴다
+    if (!p.deep) return {team: place, q: body.get(l.sec + '|' + l.para)}; const k = key({...l, text: p.text}), n = nth.get(k) || 0; if (p.where === 'table') nth.set(k, n + 1); return {team: place, q: p.where === 'table' ? cells.get(k)?.[n] : null}; });
+  const {found, tally} = Form.odd(d, want, f.over, (p, i) => { const q = spot[i].q; return q ? fullText(f.doc, q.loc) : null; }), groups = new Map(), names = new Map(want.rules.map(r => [r.id, r.name]));
+  for (const x of found){ const k = x.id + '|' + x.key; if (!groups.has(k)) groups.set(k, {id: x.id, key: x.key, k, name: names.get(x.id), to: x.to, tally: tally.get(k), list: []}); groups.get(k).list.push({...x, ...spot[x.i]}); }
+  return {want, groups: [...groups.values()].sort((a, b) => LOOSE.has(a.key) - LOOSE.has(b.key) || a.list[0].i - b.list[0].i)};
+}
+function headEdit(f, x){ // 앞머리(띄어쓰기·기호)에서 다른 글자만 바꾼다
+  const was = [...x.now], now = [...x.to]; let a = 0, b = was.length, z = now.length; while (a < b && a < z && was[a] === now[a]) a++; while (b > a && z > a && was[b - 1] === now[z - 1]){ b--; z--; }
+  if (a === b){ if (a) a--; else { b++; z++; } } return {loc: x.q.loc, key: x.q.key, o: a, old: was.slice(a, b).join(''), text: now.slice(a, z).join('')};
+}
+async function fixOdd(f, r, list){ // list: 고칠 곳들
+  if (f.locked) return say(`${f.locked}라 여기서 고칠 수 없습니다.`, true); say('고치는 중입니다…'); await wait(); const tidied = f.steps.some(s => s.fmt), n = f.steps.length, before = f.past.length;
+  try { const looks = list.filter(x => x.key !== 'head'), heads = list.filter(x => x.key === 'head');
+    if (heads.length){ const step = Object.assign(heads.map(x => headEdit(f, x)), {from: '기호·띄어쓰기', to: `${heads.length}곳 맞춤`}); f.doc.beginBatch(); try { for (const e of step) edit(f.doc, e); } finally { f.doc.endBatch(); } f.steps.push(step); }
+    if (looks.length){ const only = new Map(); for (const x of looks) only.has(x.i) ? only.get(x.i).add(x.key) : only.set(x.i, new Set([x.key])); await restyle(f, {...r.want, page: {}}, only); }
+  } catch (e) { console.error(e); if (f.past.length > before){ f.bytes = f.past[before].bytes; f.past.length = before; } rebuild(f, f.steps.slice(0, n)); refresh(f); return say('고치지 못했습니다. 원래대로 두었습니다.', true); }
+  sel = null; refresh(f); await oddList(); say(`다른 곳 ${new Set(list.map(x => x.i)).size}개 문단을 맞췄습니다.${tidied && f.past.length > before ? ' 문서 정리는 다시 눌러 주세요.' : ''}`);
+}
+async function oddList(){
+  const f = cur; let r; try { r = await findOdd(f); } catch (e) { console.error(e); return say('서식을 비교하지 못했습니다. (까닭: ' + (e.message || e) + ')', true); } if (f !== cur) return;
+  const main = r.groups.filter(g => !LOOSE.has(g.key)).flatMap(g => g.list), change = (k, now, to) => `${ODD[k]} ${oddShow(k, now)} → ${oddShow(k, to)}`;
+  const go = x => { for (const b of document.querySelectorAll('.odd.on')) b.classList.remove('on'); const c = x.q?.at.find(Boolean); if (!c) return say('화면에서 자리를 찾지 못한 곳입니다.', true); goTo(f, c); for (const b of document.querySelectorAll('.odd')) if (b.at === x.i) b.classList.add('on'); };
+  const row = g => { let at = 0; const teams = new Map(), vals = new Map(); for (const x of g.list){ teams.set(x.team, (teams.get(x.team) || 0) + 1); vals.set(x.now, (vals.get(x.now) || 0) + 1); } const n = g.list.length, all = g.tally && new Map([[g.to, 0], ...[...g.tally].sort((a, b) => b[1] - a[1])]);
+    const goal = !all ? el('b', {textContent: oddShow(g.key, g.to)}) : choose(Object.fromEntries([...all].map(([v, c]) => ['=' + v, `${oddShow(g.key, v)} (${c}곳)`])), '=' + g.to, v => { oddPick.set(g.k, [...all.keys()].find(x => '=' + x === v)); oddList(); }, '맞출 값');
+    return el('div', {className: 'tidyRow'}, el('div', {}, el('b', {textContent: `${g.name} · ${ODD[g.key]} ${n}곳`}), el('div', {textContent: [...vals].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([v]) => oddShow(g.key, v)).join(', ') + (vals.size > 4 ? ` 등 ${vals.size}가지` : '')}), el('div', {}, '→ ', goal), el('div', {className: 'sub', textContent: [...teams].map(([t, k]) => t ? `${t} ${k}` : '').filter(Boolean).join(', ')})),
+      el('button', {textContent: '보기', title: '누를 때마다 다음 곳', onclick(){ go(g.list[at]); at = (at + 1) % n; this.textContent = n > 1 ? `다음 ${at + 1}/${n}` : '보기'; }}), el('button', {textContent: '맞추기', onclick: () => fixOdd(f, r, g.list)})); };
+  const base = choose({most: '이 문서에서 가장 많이 쓴 모양', form: preset === 'mine' ? '내 양식' : Form.PRESETS[preset].name + ' 양식'}, oddBase, v => { oddBase = v; oddPick.clear(); oddList(); }, '비교 기준'), tight = r.groups.filter(g => LOOSE.has(g.key));
+  $('#detail').replaceChildren(el('b', {textContent: main.length || tight.length ? `서로 다른 곳 ${r.groups.length}가지` : '서로 다른 곳이 없습니다.'}), el('div', {}, '기준: ', base), ...(main.length ? [el('button', {className: 'btn main', id: 'oddAll', style: 'margin:8px 0', textContent: '모두 맞추기', onclick: () => fixOdd(f, r, main)})] : []), ' ', el('button', {textContent: '닫기', style: 'margin:8px 0', onclick: () => { sel = null; drawHits(); }}),
+    ...r.groups.filter(g => !LOOSE.has(g.key)).map(row), ...(tight.length ? [el('div', {className: 'sub', style: 'margin-top:10px', textContent: '아래는 줄을 맞추려고 일부러 조절한 곳일 수 있어 ‘모두 맞추기’에서 뺐습니다.'}), ...tight.map(row)] : [])); $('#detail').scrollTop = 0;
+  for (const b of document.querySelectorAll('.hit.odd')) b.remove(); const by = new Map(); for (const g of r.groups) for (const x of g.list) by.has(x.i) ? by.get(x.i).push(x) : by.set(x.i, [x]);
+  for (const [i, xs] of by) if (xs[0].q) for (const c of rects(xs[0].q, 0, xs[0].q.at.length)){ const p = f.pages[c.page], b = el('button', {className: 'hit odd', title: xs.map(x => change(x.key, x.now, x.to)).join('\n'), onclick: () => { oddOne(f, r, xs); go(xs[0]); }}); b.at = i;
+    Object.assign(b.style, {left: c.x / p.w * 100 + '%', top: (c.y - 1) / p.h * 100 + '%', width: Math.max(c.w, 6) / p.w * 100 + '%', height: (c.h + 4) / p.h * 100 + '%'}); const pg = $('#view').children[c.page], img = pg.querySelector('img'); img ? img.after(b) : pg.prepend(b); }
+}
+function oddOne(f, r, xs){ // 누른 문단 하나
+  $('#detail').replaceChildren(el('b', {textContent: brief(xs[0].q.text)}), el('div', {className: 'sub', textContent: xs[0].team}), ...xs.map(x => el('div', {className: 'tidyRow'}, el('div', {textContent: `${ODD[x.key]} ${oddShow(x.key, x.now)} → ${oddShow(x.key, x.to)}`}), el('button', {textContent: '이곳만 맞추기', onclick: () => fixOdd(f, r, [x])}))), el('button', {textContent: '◀ 목록', style: 'margin-top:8px', onclick: oddList}));
 }
 async function toHwpx(u){ // 엔진으로 바꾼 뒤 글자가 모두 그대로인지 본다
   const fail = t => Object.assign(Error(t), {convert: true}); let doc, out;
@@ -366,8 +414,8 @@ async function drawParas(){ // 원본 문단마다 어떤 구분으로 보는지
 async function runForm(){
   const list = $('#fAll').checked ? files.filter(f => !f.locked) : [cur], home = cur, bad = []; let n = 0, res = ''; if (cur.locked && !$('#fAll').checked) return note(`${cur.locked}라 여기서 고칠 수 없습니다.`, true);
   $('#formBox').close(); for (const f of list){ say(`서식을 맞추는 중입니다… ${f.name}`); await wait();
-    try { n += await restyle(f, form); if ($('#fTidy').checked){ cur = f; show(f); await tidy(tidyOpts()); res = $('#msg').textContent; } } catch (e) { console.error(e); bad.push(`${f.name}(${e.message || e})`); } }
-  if (cur !== home || !$('#fTidy').checked) show(home); say([n && `서식 맞춤: ${list.length > 1 ? `문서 ${list.length - bad.length}개 · ` : ''}문단 ${n}개`, n && list.length === 1 && res, bad.length && `맞추지 못함: ${bad.join(', ')}`].filter(Boolean).join(' · '), bad.length > 0);
+    try { n += await restyle(f, form); if ($('#fTidy').checked){ cur = f; refresh(f); show(f); await tidy(tidyOpts()); res = $('#msg').textContent; } } catch (e) { console.error(e); bad.push(`${f.name}(${e.message || e})`); } }
+  if (!$('#fTidy').checked) for (const f of list){ Object.assign(f, layout(f.doc)); check(f); } if (cur !== home || !$('#fTidy').checked) show(home); say([n && `서식 맞춤: ${list.length > 1 ? `문서 ${list.length - bad.length}개 · ` : ''}문단 ${n}개`, n && list.length === 1 && res, bad.length && `맞추지 못함: ${bad.join(', ')}`].filter(Boolean).join(' · '), bad.length > 0);
 }
 async function tidy(o){
   const f = cur; if (f.locked) return say(`${f.locked}라 여기서 고칠 수 없습니다.`, true); say('문서를 정리하는 중입니다…'); await wait();
@@ -567,6 +615,7 @@ $('#tidy').onclick = () => cur ? $('#tidyBox').showModal() : say('먼저 파일�
 $('#tidyClose').onclick = () => $('#tidyBox').close();
 const tidyOpts = () => ({tail: $('#tTail').checked, max: +$('#tMax').value, limit: +$('#tLimit').value, page: $('#tPage').checked, line: +$('#tLine').value, head: $('#tHead').checked, top: $('#tTop').checked});
 $('#tidyGo').onclick = () => { $('#tidyBox').close(); tidy(tidyOpts()); };
+$('#odd').onclick = async () => { if (!cur) return say('먼저 파일을 여세요.', true); oddPick.clear(); say('비교하는 중입니다…'); await wait(); say(''); await oddList(); };
 $('#look').onclick = () => { if (!cur) return say('먼저 파일을 여세요.', true); note(''); $('#fAllBox').hidden = files.length < 2; if (files.length < 2) $('#fAll').checked = false; $('#fHwpx').hidden = cur.bytes[0] !== 0xD0 || !!cur.locked; drawPresets(); drawForm(); $('#formBox').showModal(); drawParas(); };
 $('#fClose').onclick = () => $('#formBox').close(); $('#fGo').onclick = runForm; $('#fHwpx').onclick = () => { $('#formBox').close(); saveDoc(true); }; $('#fPv').ontoggle = drawParas;
 for (const [id, k] of [['#fTitle', 'title'], ['#fTable', 'table'], ['#fSmall', 'small']]) $(id).onchange = e => { form[k] = e.target.checked; formChanged(); };

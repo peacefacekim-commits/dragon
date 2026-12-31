@@ -18,18 +18,18 @@ function openHwp(u){
   const faceName = r => { const n = dv(r.data).getUint16(1, true); return new TextDecoder('utf-16le').decode(r.data.subarray(3, 3 + n * 2)); };
   const chars = of(21), paras = of(25), bullets = of(24), secs = [], list = [], pages = [], fontAt = new Map(), made = new Map();
   for (const f of file.list.filter(x => /^BodyText\/Section\d+$/.test(x.path || '')).sort((a, b) => a.path.match(/\d+/)[0] - b.path.match(/\d+/)[0])){
-    const body = records(bodyOf(file.list, f)), ctrls = []; secs.push({f, body});
+    const body = records(bodyOf(file.list, f)), ctrls = [], sec = secs.length; let top = -1; secs.push({f, body});
     for (let i = 0; i < body.length; i++){ const r = body[i];
       while (ctrls.length && ctrls.at(-1).level >= r.level) ctrls.pop();
       if (r.tag === 71) ctrls.push({level: r.level, id: String.fromCharCode(...r.data.subarray(0, 4)).split('').reverse().join(''), cells: false});
       else if (r.tag === 77 && ctrls.length) ctrls.at(-1).cells = true; // 표 정보 뒤의 문단은 칸, 앞은 캡션
       else if (r.tag === 73){ r.data = r.data.slice(); pages.push(r); }
-      else if (r.tag === 66){ const own = []; for (let k = i + 1; k < body.length && body[k].tag >= 67 && body[k].tag <= 70; k++) own.push(body[k]);
+      else if (r.tag === 66){ if (!r.level) top++; const own = []; for (let k = i + 1; k < body.length && body[k].tag >= 67 && body[k].tag <= 70; k++) own.push(body[k]);
         r.data = r.data.slice(); const v = dv(r.data), t = own.find(x => x.tag === 67), c = own.find(x => x.tag === 68), id = v.getUint16(8, true), runs = [];
         if (c){ c.data = c.data.slice(); const cd = dv(c.data); for (let p = 0; p + 8 <= c.data.length; p += 8) runs.push({at: cd.getUint32(p, true), text: '', id: cd.getUint32(p + 4, true), set(n){ this.id = n; cd.setUint32(p + 4, n, true); }}); }
-        if (t && runs.length){ const w = units(t.data); let q = 0; for (let x = 0; x < w.length;){ const ch = w[x], big = ch < 32 && LONG.test(ch); while (runs[q + 1] && runs[q + 1].at <= x) q++; runs[q].text += ch >= 32 ? String.fromCharCode(ch) : ch === 9 || ch === 10 || ch === 30 || ch === 31 ? ' ' : ''; x += big ? 8 : 1; } }
+        if (t && runs.length){ const w = units(t.data); let q = 0; for (let x = 0; x < w.length;){ const ch = w[x], big = ch < 32 && LONG.test(ch); while (runs[q + 1] && runs[q + 1].at <= x) q++; runs[q].text += ch >= 32 ? String.fromCharCode(ch) : ch === 9 || ch === 10 || ch === 30 || ch === 31 ? '\u00a0' : ''; x += big ? 8 : 1; } }
         const pd = paras[id] && dv(paras[id].data), b = pd && (pd.getUint32(0, true) >>> 23 & 3) === 3 && bullets[pd.getUint16(30, true) - 1];
-        list.push({runs, text: runs.map(x => x.text).join(''), para: id, set(n){ this.para = n; v.setUint16(8, n, true); }, bullet: b && b.data.length >= 14 ? String.fromCharCode(dv(b.data).getUint16(12, true)) : '',
+        list.push({sec, top, deep: r.level > 0, runs, text: runs.map(x => x.text).join(''), para: id, set(n){ this.para = n; v.setUint16(8, n, true); }, bullet: b && b.data.length >= 14 ? String.fromCharCode(dv(b.data).getUint16(12, true)) : '',
           where: ctrls.some(x => SKIP.test(x.id)) ? 'skip' : ctrls.some(x => x.id === 'tbl ' && x.cells) ? 'table' : 'body'}); }
     }
   }
@@ -58,18 +58,18 @@ function openHwp(u){
 const NS = {hh: 'http://www.hancom.co.kr/hwpml/2011/head', hc: 'http://www.hancom.co.kr/hwpml/2011/core'}, LANGS = ['hangul', 'latin', 'hanja', 'japanese', 'other', 'symbol', 'user'], MARGIN = {left: 'left', indent: 'intent', before: 'prev', after: 'next'};
 const kids = (e, n) => [...e.children].filter(c => c.localName === n), kid = (e, n) => kids(e, n)[0], all = (e, n) => [...e.getElementsByTagNameNS('*', n)];
 const half = e => { for (let a = e.parentElement; a; a = a.parentElement) if (a.localName === 'case') return 100; return 200; }; // 여백을 두 벌(1pt=100, 1pt=200)로 저장한다
-const inner = t => [...t.childNodes].map(n => n.nodeType === 3 || n.nodeType === 4 ? n.data : n.nodeType !== 1 ? '' : /^(tab|nbSpace|fwSpace|lineBreak)$/.test(n.localName) ? ' ' : inner(n)).join('');
+const inner = t => [...t.childNodes].map(n => n.nodeType === 3 || n.nodeType === 4 ? n.data : n.nodeType !== 1 ? '' : /^(tab|nbSpace|fwSpace|lineBreak)$/.test(n.localName) ? '\u00a0' : inner(n)).join('');
 async function openHwpx(u){
   const zip = readZip(u), parse = async f => { const s = new TextDecoder().decode(await unzip(f)), dom = new DOMParser().parseFromString(s, 'application/xml'); if (dom.getElementsByTagName('parsererror').length) throw Error('암호가 걸려 있거나 손상된 문서입니다.'); return {f, dom, decl: (s.match(/^\uFEFF?<\?xml[^>]*\?>/) || [''])[0]}; };
   const hf = zip.find(f => f.name === 'Contents/header.xml'), sf = zip.filter(f => /^Contents\/section\d+\.xml$/.test(f.name)).sort((a, b) => a.name.match(/\d+/)[0] - b.name.match(/\d+/)[0]); if (!hf || !sf.length) throw Error('HWPX 문서 구조를 찾을 수 없습니다.');
   const head = await parse(hf), secs = []; for (const f of sf) secs.push(await parse(f));
   const byId = n => new Map(all(head.dom, n).map(e => [e.getAttribute('id'), e])), chars = byId('charPr'), paras = byId('paraPr'), bullets = byId('bullet'), fontAt = new Map(), made = new Map();
   const hangul = new Map(all(head.dom, 'fontface').filter(x => x.getAttribute('lang') === 'HANGUL').flatMap(x => kids(x, 'font').map(f => [f.getAttribute('id'), f])));
-  const list = secs.flatMap(s => all(s.dom, 'p').filter(p => /paragraph$/.test(p.namespaceURI)).map(p => {
+  const list = secs.flatMap((s, sec) => { let top = -1; return all(s.dom, 'p').filter(p => /paragraph$/.test(p.namespaceURI)).map(p => { const deep = p.parentElement !== s.dom.documentElement; if (!deep) top++;
     const runs = kids(p, 'run').map(e => ({text: kids(e, 't').map(inner).join(''), id: e.getAttribute('charPrIDRef'), set(n){ this.id = n; e.setAttribute('charPrIDRef', n); }})); let where = 'body';
     for (let a = p.parentElement; a; a = a.parentElement){ if (/^(header|footer|footNote|endNote|drawText|hiddenComment)$/.test(a.localName)){ where = 'skip'; break; } if (a.localName === 'tc') where = 'table'; }
     const id = p.getAttribute('paraPrIDRef'), h = paras.get(id) && kid(paras.get(id), 'heading'), b = h?.getAttribute('type') === 'BULLET' && bullets.get(h.getAttribute('idRef'));
-    return {runs, where, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }));
+    return {sec, top, deep, runs, where, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }); });
   const fonts = face => { if (!fontAt.has(face)){ const ids = {}; for (const g of all(head.dom, 'fontface')){ const fs = kids(g, 'font'); let f = fs.find(x => x.getAttribute('face') === face);
     if (!f){ f = head.dom.createElementNS(NS.hh, 'hh:font'); for (const [k, v] of [['id', Math.max(-1, ...fs.map(x => +x.getAttribute('id'))) + 1], ['face', face], ['type', HFT.test(face) ? 'HFT' : 'TTF'], ['isEmbedded', 0]]) f.setAttribute(k, v); g.append(f); g.setAttribute('fontCnt', fs.length + 1); }
     ids[g.getAttribute('lang').toLowerCase()] = f.getAttribute('id'); } fontAt.set(face, ids); } return fontAt.get(face); };
@@ -115,9 +115,9 @@ function smallRuns(d, p, bold, form){ // 괄호 속(제목류는 쌍점 뒤도) 
     if (total && d.size(x.id) < max && inside * 2 >= total) out.add(x); }
   return out;
 }
-async function apply(u, form, over){ // → {bytes, n: 서식을 맞춘 문단 수}
+async function apply(u, form, over, only){ // only: 문단 번호 → 맞출 항목들. 없으면 전부 // → {bytes, n: 서식을 맞춘 문단 수}
   const d = await open(u), before = JSON.stringify(d.list.map(p => p.text)), cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])); let n = 0;
-  d.list.forEach((p, i) => { const r = rules.get(cls[i]); if (!r) return; n++; const small = smallRuns(d, p, r.bold === 'on', form); p.set(d.makePara(p.para, r)); for (const x of p.runs) if (!small.has(x)) x.set(d.makeChar(x.id, r)); });
+  d.list.forEach((p, i) => { let r = rules.get(cls[i]); if (!r || only && !only.has(i)) return; n++; const small = smallRuns(d, p, r.bold === 'on', form); if (only){ const ks = [...only.get(i)].sort(), q = {...r, id: r.id + ks}; for (const [k] of COLS) if (!ks.includes(k)) q[k] = ''; r = q; } p.set(d.makePara(p.para, r)); for (const x of p.runs) if (!small.has(x)) x.set(d.makeChar(x.id, r)); });
   for (const k in PAGE) if (has(form.page[k])) d.setMargin(k, Math.round(form.page[k] * MM));
   const bytes = await d.bytes(); if (JSON.stringify((await open(bytes)).list.map(p => p.text)) !== before) throw Error('글자 내용이 달라져 적용하지 않았습니다.'); return {bytes, n};
 }
@@ -129,6 +129,21 @@ function extract(d, form){ // 기준 문서에서 구분별로 가장 많이 쓰
     for (const k in tally) r[k] = top(tally[k])[0]; if (tally.bold?.size > 1){ const [v, w] = top(tally.bold); r.bold = v === 'on' && w / [...tally.bold.values()].reduce((a, b) => a + b) >= .9 ? 'on' : ''; } }
   for (const k in PAGE) if (has(d.margin(k))) out.page[k] = Math.round(d.margin(k) / MM * 10) / 10;
   return {form: out, found};
+}
+
+/* ── 서로 다른 곳 찾기: 같은 구분끼리 비교한다 ── */
+const CHAR = ['font', 'size', 'bold', 'ratio', 'spacing'], ONE = /^[○◯◦ㅇo\-–―·※*□■❏❑▶]$/;
+const HEAD = /^([\s\u3000]*)([○◯◦ㅇo\-–―·※*□■❏❑▶]|\d+[.)]|\(\d+\)|[가-하][.)]|\([가-하]\)|[①-⑳㉮-㉻]|[Ⅰ-Ⅻ]\.?)([\s\u3000]*)/;
+function odd(d, form, over, textOf){ // → {found: [{i, id, key, now, to}], tally: 구분|항목 → 값마다 문단 수}
+  const cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])), found = [], heads = new Map(), mine = [], tally = new Map();
+  d.list.forEach((p, i) => { const r = rules.get(cls[i]); if (!r) return; const seen = new Set(), put = (key, now) => { const k = key + '|' + now; if (has(now) && !seen.has('=' + k)){ seen.add('=' + k); const t = tally.get(r.id + '|' + key) || tally.set(r.id + '|' + key, new Map()).get(r.id + '|' + key); t.set(now, (t.get(now) || 0) + 1); } if (has(r[key]) && has(now) && now !== r[key] && !seen.has(k)){ seen.add(k); found.push({i, id: r.id, key, now, to: r[key]}); } }, small = smallRuns(d, p, r.bold === 'on', form);
+    for (const x of p.runs) if (x.text.trim() && !small.has(x)){ const c = d.char(x.id); for (const k of CHAR) if (/[\p{L}\p{N}]/u.test(x.text) || k === 'size') put(k, c[k]); }
+    const q = d.para(p.para); for (const k of ['line', 'align', 'left', 'indent', 'before', 'after']) put(k, q[k]);
+    if (r.fixed || p.where !== 'body' || p.bullet || /^[\s\u3000]*\S{0,4}[ \u3000]*\u00a0/.test(p.text)) return; // 탭·고정폭 빈칸으로 띄운 줄은 글자로 고칠 수 없다
+    const t = textOf(p, i), m = t === null ? null : HEAD.exec(t); if (!m || !m[0].trim() || m[0].length === t.length) return;
+    const one = ONE.test(m[2]), k = m[1] + '\n' + (one ? m[2] : '') + '\n' + m[3], h = heads.get(r.id) || heads.set(r.id, new Map()).get(r.id); h.set(k, (h.get(k) || 0) + 1); mine.push({i, id: r.id, k, m, one}); });
+  for (const {i, id, k, m, one} of mine){ const best = [...heads.get(id)].filter(x => !!x[0].split('\n')[1] === one).sort((a, b) => b[1] - a[1])[0][0]; if (best === k) continue; const [a, b, c] = best.split('\n'); found.push({i, id, key: 'head', now: m[0], to: a + (one ? b : m[2]) + c}); }
+  return {found, tally};
 }
 
 /* ── 양식 ── */
@@ -171,5 +186,5 @@ function check(f){
     for (const [k, , lo, hi] of COLS) q[k] = lo === undefined ? s(r[k]) : num(r[k], lo, hi); if (!(q.bold in BOLD)) q.bold = ''; if (!(q.align in ALIGNS)) q.align = ''; o.rules.push(q); });
   return o;
 }
-return {open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
+return {odd, open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
 })();
