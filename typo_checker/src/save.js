@@ -205,6 +205,6 @@ async function breaks(u){ // 구역·문단마다 쪽 나눔이 걸려 있는지
   const out = []; if (u[0] === 0xD0){ const {list} = readCfb(u); for (const e of list){ const m = /^BodyText\/Section(\d+)$/.exec(e.path || ''); if (m) out[m[1]] = records(bodyOf(list, e)).filter(r => r.tag === 66 && r.level === 0).map(r => !!(r.data[11] & 5)); } return out; }
   for (const f of readZip(u)){ const m = /^Contents\/section(\d+)\.xml$/.exec(f.name); if (m) out[m[1]] = kids(new DOMParser().parseFromString(new TextDecoder().decode(await unzip(f)), 'application/xml').documentElement, 'p').map(p => p.getAttribute('pageBreak') === '1'); } return out;
 }
-return {hwp, hwpx, breaks, changed, inflate, readCfb, writeCfb};
+return {hwp, hwpx, breaks, changed, inflate, readCfb, writeCfb, raw: {records, unrecords, bodyOf, units, readCfb, writeCfb, readZip, unzip, rezip, writeZip, pipe}};
 })();
 if (typeof module !== 'undefined') module.exports = Saver;
