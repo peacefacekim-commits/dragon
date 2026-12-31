@@ -60,14 +60,14 @@ function shaper(file){ // 글자·문단 모양을 복사해 조금 바꾼 새 �
     const d = rs[at[id]].data.slice(); fix(d, new DataView(d.buffer)); rs.splice(at[at.length - 1] + 1, 0, {...rs[at[id]], data: d}); const m = rs.findIndex(r => r.tag === 17), c = rs[m].data.slice(), w = new DataView(c.buffer); w.setInt32(slot * 4, w.getInt32(slot * 4, true) + 1, true); rs[m] = {...rs[m], data: c}; dirty = true; memo.set(k, at.length); return at.length; };
   return {
     char: (id, by) => add(21, 9, id, by, (d, v) => { for (let i = 21; i < 28; i++) v.setInt8(i, Math.max(-50, v.getInt8(i) + by)); }),
-    para: (id, e) => add(25, 13, id, e.line + '/' + e.keep, (d, v) => { if (e.keep) v.setUint32(0, (v.getUint32(0, true) | 1 << 17) >>> 0, true); if (e.line){ if (v.getUint32(0, true) & 3) throw Error('줄 간격 방식이 다릅니다.'); v.setInt32(24, v.getInt32(24, true) + e.line, true); if (d.length >= 54) v.setInt32(50, v.getInt32(50, true) + e.line, true); } }),
+    para: (id, e) => add(25, 13, id, e.line + '/' + e.keep + '/' + e.brk, (d, v) => { if (e.brk) v.setUint32(0, (v.getUint32(0, true) | 1 << 19) >>> 0, true); if (e.keep) v.setUint32(0, (v.getUint32(0, true) | 1 << 17) >>> 0, true); if (e.line){ if (v.getUint32(0, true) & 3) throw Error('줄 간격 방식이 다릅니다.'); v.setInt32(24, v.getInt32(24, true) + e.line, true); if (d.length >= 54) v.setInt32(50, v.getInt32(50, true) + e.line, true); } }),
     async done(pack){ if (dirty) info.data = await pack(unrecords(rs)); },
   };
 }
 function formatPara(rs, h, e, shape){
   const w0 = rs[h].data.slice(), w = new DataView(w0.buffer);
   if (e.spacing) for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70; k++) if (rs[k].tag === 68){ const d = rs[k].data.slice(), v = new DataView(d.buffer); for (let p = 4; p < d.length; p += 8) v.setUint32(p, shape.char(v.getUint32(p, true), e.spacing), true); rs[k] = {...rs[k], data: d}; }
-  if (e.line || e.keep) w.setUint16(8, shape.para(w.getUint16(8, true), e), true);
+  if (e.line || e.keep || e.brk) w.setUint16(8, shape.para(w.getUint16(8, true), e), true);
   w.setUint16(16, 0, true); rs[h] = {...rs[h], data: w0}; for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70; k++) if (rs[k].tag === 69){ rs.splice(k, 1); break; }
 }
 function dropLines(rs){ // 쪽 나눔이 달라지므로 본문 문단의 줄 위치를 모두 지워 한글이 다시 잡게 한다
@@ -97,7 +97,7 @@ async function hwp(original, edits){ // 고친 문단의 기록만 바꾼다. ed
     const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); p.mark = e.key; found.set(e.key, p);
   }
   const shape = shaper(file), flow = new Set();
-  for (const e of edits){ const {rs} = secs.get(e.sec), h = rs.findIndex(r => r.mark === e.key); if (e.fmt){ formatPara(rs, h, e, shape); flow.add(rs); } else patchPara(rs, h, e); }
+  for (const e of edits){ const {rs} = secs.get(e.sec), h = rs.findIndex(r => r.mark === e.key); if (e.del){ flow.add(rs); let q = h + 1; while (q < rs.length && rs[q].level > 0) q++; if (q >= rs.length || h === 0 || rs.slice(h, q).some(r => r.tag > 70)) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); rs.splice(h, q - h); } else if (e.fmt){ formatPara(rs, h, e, shape); flow.add(rs); } else patchPara(rs, h, e); }
   for (const rs of flow) dropLines(rs);
   const packed = file.list.find(x => x.path === 'FileHeader').data[36] & 1;
   const pack = async b => packed ? pipe(b, new CompressionStream('deflate-raw')) : b; await shape.done(pack);
@@ -176,8 +176,9 @@ async function hwpx(original, edits){ // edits: [{sec, para, order, before, o, o
   if (edits.some(e => e.fmt)) head = await parse('Contents/header.xml', '서식 정보');
   for (const e of edits){ // 자리를 모두 정한 뒤에 고친다. 같은 글이 든 칸의 순서가 밀리지 않게
     if (e.fmt){ const p = found.get(e.key); flow.add(docs.get(e.sec));
+      if (e.del){ if (kids(p, 'run').some(r => [...r.children].some(c => c.localName !== 't'))) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); p.remove(); continue; }
       if (e.spacing) for (const r of kids(p, 'run')) r.setAttribute('charPrIDRef', shape('charPr', r.getAttribute('charPrIDRef'), e.spacing, c => { for (const x of kids(c, 'spacing')) for (const a of [...x.attributes]) if (/^-?\d+$/.test(a.value)) x.setAttribute(a.name, Math.max(-50, +a.value + e.spacing)); }));
-      if (e.line || e.keep) p.setAttribute('paraPrIDRef', shape('paraPr', p.getAttribute('paraPrIDRef'), e.line + '/' + e.keep, c => { if (e.line) for (const x of all(c, 'lineSpacing')){ if (x.getAttribute('type') !== 'PERCENT') throw Error('줄 간격 방식이 다릅니다.'); x.setAttribute('value', +x.getAttribute('value') + e.line); } if (e.keep) for (const x of all(c, 'breakSetting')) x.setAttribute('keepWithNext', '1'); }));
+      if (e.line || e.keep || e.brk) p.setAttribute('paraPrIDRef', shape('paraPr', p.getAttribute('paraPrIDRef'), e.line + '/' + e.keep + '/' + e.brk, c => { if (e.line) for (const x of all(c, 'lineSpacing')){ if (x.getAttribute('type') !== 'PERCENT') throw Error('줄 간격 방식이 다릅니다.'); x.setAttribute('value', +x.getAttribute('value') + e.line); } if (e.keep) for (const x of all(c, 'breakSetting')) x.setAttribute('keepWithNext', '1'); if (e.brk) for (const x of all(c, 'breakSetting')) x.setAttribute('pageBreakBefore', '1'); }));
       for (const l of kids(p, 'linesegarray')) l.remove(); continue; }
     const p = found.get(e.key), cs = chars(p), text = cs.map(c => c[0]).join(''), i = locate(text, e);
     const cut = i < 0 ? [] : cs.slice(i, i + e.old.length); if (!cut.length || cut.some(c => !c[1])) throw Object.assign(Error('고칠 글자를 찾지 못했습니다.'), {key: e.key});
@@ -188,6 +189,10 @@ async function hwpx(original, edits){ // edits: [{sec, para, order, before, o, o
   for (const {f, dom, decl} of [...docs.values(), ...(head ? [head] : [])]) await rezip(f, new TextEncoder().encode(decl + new XMLSerializer().serializeToString(dom.documentElement)));
   return writeZip(zip);
 }
-return {hwp, hwpx, changed, inflate, readCfb, writeCfb};
+async function breaks(u){ // 구역·문단마다 쪽 나눔이 걸려 있는지
+  const out = []; if (u[0] === 0xD0){ const {list} = readCfb(u); for (const e of list){ const m = /^BodyText\/Section(\d+)$/.exec(e.path || ''); if (m) out[m[1]] = records(bodyOf(list, e)).filter(r => r.tag === 66 && r.level === 0).map(r => !!(r.data[11] & 5)); } return out; }
+  for (const f of readZip(u)){ const m = /^Contents\/section(\d+)\.xml$/.exec(f.name); if (m) out[m[1]] = kids(new DOMParser().parseFromString(new TextDecoder().decode(await unzip(f)), 'application/xml').documentElement, 'p').map(p => p.getAttribute('pageBreak') === '1'); } return out;
+}
+return {hwp, hwpx, breaks, changed, inflate, readCfb, writeCfb};
 })();
 if (typeof module !== 'undefined') module.exports = Saver;
