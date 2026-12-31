@@ -152,6 +152,11 @@ function run(paras, spell, mine = new Set()){
     for (const m of t.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g)) if (+m[1] > 24 || +m[2] > 59) add(p, m.index, m.index + m[0].length, 'maybe', '날짜', '', '없는 시각입니다.');
   }
   function symbols(t, p){
+    for (const m of t.matchAll(/？/g)){ const ask = /(까|요|나|가|니|냐|지|죠)$/.test(t.slice(0, m.index)) && !/^[가-힣]/.test(t.slice(m.index + 1));
+      add(p, m.index, m.index + 1, 'maybe', ask ? '전각 물음표' : '깨진 기호', ask ? '?' : '', ask ? '폭이 넓은 물음표(전각)입니다. 보통 물음표로 바꾸는 것이 좋습니다.' : '폭이 넓은 물음표(전각)입니다. 다른 기호가 복사·변환 중에 깨진 자국일 수 있으니 원래 자료를 확인하세요.'); }
+    for (const m of t.matchAll(/(?<=[가-힣)\]」』])\?(?=[가-힣])|\?{2,}/g)) add(p, m.index, m.index + m[0].length, 'maybe', '깨진 기호', '', '글 가운데에 물음표가 있습니다. 가운뎃점(·) 같은 기호가 깨진 자국일 수 있으니 원래 자료를 확인하세요.');
+    for (const m of t.matchAll(/[\uFFFD\u200B-\u200F\uFEFF\u00AD]|\p{Co}/gu)) if (!/\p{Co}/u.test(m[0]) || t.slice(0, m.index).trim()) // 글머리에 쓴 한글 전용 기호는 그대로 둔다
+      add(p, m.index, m.index + m[0].length, 'maybe', '깨진 기호', '', '한글 전용 기호이거나 보이지 않는 글자입니다. 다른 프로그램이나 전산에 옮기면 물음표나 빈칸으로 바뀔 수 있습니다.');
     const open = '([{「『【《〈“‘', close = ')]}」』】》〉”’', st = [];
     for (let i = 0; i < t.length; i++){
       const o = open.indexOf(t[i]), c = close.indexOf(t[i]);

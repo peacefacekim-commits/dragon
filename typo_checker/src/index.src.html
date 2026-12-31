@@ -147,16 +147,18 @@ function rects(para, s, e){ // 줄이 나뉘면 사각형도 나눈다
 const fullText = (d, l) => l.path ? d.getTextInCellByPath(l.sec, l.para, l.path, 0, d.getCellParagraphLengthByPath(l.sec, l.para, l.path)) : d.getTextRange(l.sec, l.para, 0, d.getParagraphLength(l.sec, l.para));
 function plan(f, h, to){ // 표시된 말 → 실제로 바꿀 최소 부분
   const p = f.list[h.p], at = p.at.slice(h.s, h.e); if (!p.loc) return null;
-  let a = 0, b = h.text.length, z = to.length; while (a < b && a < z && h.text[a] === to[a]) a++; while (b > a && z > a && h.text[b - 1] === to[z - 1]){ b--; z--; }
+  const was = [...h.text], now = [...to], pos = []; let k = 0; for (const c of was){ pos.push(at[k]); k += c.length; } // 엔진처럼 글자 단위로 센다(특수기호는 두 자리를 쓴다)
+  let a = 0, b = was.length, z = now.length; while (a < b && a < z && was[a] === now[a]) a++; while (b > a && z > a && was[b - 1] === now[z - 1]){ b--; z--; }
   if (a === b){ if (a) a--; else { b++; z++; } } // 끼워 넣기만 할 때는 이웃 글자의 서식을 따른다
-  const cut = at.slice(a, b), old = h.text.slice(a, b), o = cut[0]?.o; if (cut.some((c, i) => !c || c.o !== o + i)) return null;
-  return {loc: p.loc, key: p.key, o, old, text: to.slice(a, z)};
+  const cut = pos.slice(a, b), old = was.slice(a, b).join(''), o = cut[0]?.o; if (cut.some((c, i) => !c || c.o !== o + i)) return null;
+  return {loc: p.loc, key: p.key, o, old, text: now.slice(a, z).join('')};
 }
+const size1 = t => [...t].length;
 function edit(d, e){
-  const l = e.loc, before = fullText(d, l); if (before.slice(e.o, e.o + e.old.length) !== e.old) throw Error('글자 위치가 맞지 않습니다.');
+  const l = e.loc, before = fullText(d, l), cs = [...before], n = size1(e.old), m = size1(e.text); if (cs.slice(e.o, e.o + n).join('') !== e.old) throw Error('글자 위치가 맞지 않습니다.');
   const add = (o, t) => l.path ? d.insertTextInCellByPath(l.sec, l.para, l.path, o, t) : d.insertText(l.sec, l.para, o, t), del = (o, n) => l.path ? d.deleteTextInCellByPath(l.sec, l.para, l.path, o, n) : d.deleteText(l.sec, l.para, o, n);
-  if (e.text) add(e.o + 1, e.text); if (e.old.length > 1) del(e.o + 1 + e.text.length, e.old.length - 1); del(e.o, 1);
-  const want = before.slice(0, e.o) + e.text + before.slice(e.o + e.old.length); if (fullText(d, l) !== want) throw Error('글자가 뜻대로 바뀌지 않았습니다.');
+  if (e.text) add(e.o + 1, e.text); if (n > 1) del(e.o + 1 + m, n - 1); del(e.o, 1);
+  const want = cs.slice(0, e.o).join('') + e.text + cs.slice(e.o + n).join(''); if (fullText(d, l) !== want) throw Error('글자가 뜻대로 바뀌지 않았습니다.');
   e.before = before;
 }
 function refresh(f){ const v = $('#view'), top = v.scrollTop; Object.assign(f, layout(f.doc)); check(f); drawPages(); v.scrollTop = top; drawHits(); }
@@ -168,16 +170,19 @@ function fix(h, to, all){
   const hs = shown(), rest = hs.slice(hs.indexOf(h) + 1).filter(x => !same.some(y => y.p === x.p && y.s < x.e && x.s < y.e)), next = rest[0], n = f.steps.length;
   step.from = h.text; step.to = to;
   try { for (const e of step) edit(f.doc, e); f.steps.push(step); } catch (e) { console.error(e); rebuild(f, f.steps.slice(0, n)); refresh(f); return say('고치지 못했습니다. 한글에서 고쳐 주세요.', true); }
-  sel = null; refresh(f); say(`고침: ${h.text} → ${to || '(지움)'}${same.length > 1 ? ` (${same.length}곳)` : ''}`);
+  sel = null; refresh(f); say(`고침: ${face(h.text)} → ${to || '(지움)'}${same.length > 1 ? ` (${same.length}곳)` : ''}`);
   const key = next && next.key, left = shown(), go = next && (left.find(x => x.key === key && x.text === next.text && x.s >= next.s - 20) || left.find(x => x.key === key)); if (go && !h.free) pick(go);
 }
 const TAIL = /^(은|는|이|가|을|를|의|에|과|와|로|으로|도|만|에서|에게|까지|부터|이며|입니다|이나|나|인|등)$/;
 const root = h => /사전|비슷|의심|직접/.test(h.kind) && /^[가-힣]+$/.test(h.text) ? Checker.stem(h.text) : h.text;
+const isMark = t => !!t && !/[\p{L}\p{N}\s]/u.test(t);
+const face = t => [...t].map(c => /[\p{Co}\p{Cf}\p{Cc}\uFFFD]/u.test(c) ? `[특수기호 ${c.codePointAt(0).toString(16).toUpperCase()}]` : c).join('');
 function twins(h){ // 문서 안의 같은 말. 한글 낱말이면 조사만 다른 것도 찾는다 (크레아티린이, 크레아티린은)
+  if (h.kind === '깨진 기호' || h.kind === '전각 물음표') return cur.hits.filter(x => x.text === h.text && x.kind === h.kind && cur.list[x.p].loc);
   const a = root(h), out = [], word = /^[가-힣]+$/.test(h.text);
   cur.list.forEach((q, p) => { if (!q.loc) return;
     if (word) for (const m of q.text.matchAll(/[가-힣]+/g)){ if (m[0] === h.text || /사전|비슷|의심|직접/.test(h.kind) && a.length > 1 && m[0].startsWith(a) && (m[0] === a || TAIL.test(m[0].slice(a.length)))) out.push({p, s: m.index, e: m.index + m[0].length, text: m[0]}); }
-    else for (let i = q.text.indexOf(h.text); i >= 0; i = q.text.indexOf(h.text, i + h.text.length)) if (!/[\d가-힣]/.test(q.text[i - 1] || '') && !/\d/.test(q.text[i + h.text.length] || '')) out.push({p, s: i, e: i + h.text.length, text: h.text}); });
+    else for (let i = q.text.indexOf(h.text); i >= 0; i = q.text.indexOf(h.text, i + h.text.length)) if (isMark(h.text) || !/[\d가-힣]/.test(q.text[i - 1] || '') && !/\d/.test(q.text[i + h.text.length] || '')) out.push({p, s: i, e: i + h.text.length, text: h.text}); });
   return out.some(x => x.p === h.p && x.s === h.s) ? out : [h, ...out.filter(x => !(x.p === h.p && x.s < h.e && h.s < x.e))];
 }
 function swapStem(h, x, to){ // 고친 말에서 조사를 떼고 x의 조사를 붙인다. 받침이 달라지면 조사도 맞춘다
@@ -191,6 +196,7 @@ function wordAt(e){ // 표시가 없는 말도 눌러서 고칠 수 있다
   for (const [p, a] of cur.list.entries()){ const i = a.at.findIndex(c => c && c.page === n && x >= c.x && x < c.x + c.w && y >= c.y - 2 && y <= c.y + c.h + 4); if (i < 0) continue;
     const ok = i => a.at[i] && !/\s/.test(a.text[i]); if (!ok(i)) return; let s = i, t = i + 1; while (s > 0 && ok(s - 1)) s--; while (t < a.text.length && ok(t)) t++;
     if (/[가-힣]/.test(a.text[i])){ s = i; t = i + 1; while (s > 0 && /[가-힣]/.test(a.text[s - 1])) s--; while (t < a.text.length && /[가-힣]/.test(a.text[t])) t++; }
+    else if (isMark(String.fromCodePoint(a.text.codePointAt(i)))){ s = i; t = i + String.fromCodePoint(a.text.codePointAt(i)).length; }
     const h = {p, s, e: t, text: a.text.slice(s, t), kind: '직접 고치기', level: 'free', free: true, fix: '', why: '', key: a.key}; h.rects = rects(a, s, t); return pick(h); }
 }
 const newName = n => n.replace(/(_수정본(\d*))?(\.hwpx?)$/i, (_, a, k, x) => `_수정본${a ? +(k || 1) + 1 : ''}${x}`);
@@ -205,7 +211,7 @@ async function saveDoc(){
         const full = new Map(l0.filter(q => q.loc).map(q => [q.key, fullText(first, q.loc).replace(/\s/g, '')]));
         for (const e of f.steps.flat()) order[e.key] ??= l0.filter(q => q.loc && q.loc.sec === e.loc.sec && q.loc.para === e.loc.para && full.get(q.key) === full.get(e.key)).sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < Math.max(x.length, y.length); i++) if (x[i] !== y[i]) return (x[i] ?? -1) - (y[i] ?? -1); return 0; }).findIndex(q => q.key === e.key);
       } finally { first.free(); }
-      out = await Saver.hwpx(f.bytes, f.steps.flat().map(e => ({sec: e.loc.sec, para: e.loc.para, order: order[e.key], ...e}))); }
+      out = await Saver.hwpx(f.bytes, f.steps.flat().map(e => ({sec: e.loc.sec, para: e.loc.para, order: order[e.key], ...e, o: [...e.before].slice(0, e.o).join('').length}))); }
     test = readDoc(out); // 다시 열어 글자가 모두 맞는지 본다
     const a = new Map(f.list.map(p => [p.key, p.loc ? fullText(f.doc, p.loc) : p.text])), b = new Map(test.list.map(p => [p.key, p.loc ? fullText(test.doc, p.loc) : p.text]));
     for (const p of f.list) if (p.loc && a.get(p.key) !== b.get(p.key)) throw Error('저장한 글자가 다릅니다: ' + p.key);
@@ -262,7 +268,7 @@ function size(){ // 표시는 % 좌표라 쪽 크기만 바꾸면 된다
   v.scrollTop = at * v.scrollHeight;
 }
 function doneMarks(){ // 고친 자리: 뒤에 같은 문단을 더 고쳤으면 그만큼 옮긴다
-  const es = cur.steps.flat(); return es.map((e, i) => { let o = e.o; for (const x of es.slice(i + 1)) if (x.key === e.key && x.o < o) o += x.text.length - x.old.length;
+  const es = cur.steps.flat(); return es.map((e, i) => { let o = e.o; for (const x of es.slice(i + 1)) if (x.key === e.key && x.o < o) o += size1(x.text) - size1(x.old);
     const p = cur.list.find(p => p.key === e.key), s = p ? p.at.findIndex(c => c && c.o === o) : -1; let q = s, t = s + Math.max(1, e.text.length); if (p) { while (q > 0 && /[가-힣\d]/.test(p.text[q - 1])) q--; while (t < p.text.length && /[가-힣\d]/.test(p.text[t])) t++; }
     return {rects: s < 0 ? [] : rects(p, q, t), title: `${e.old} → ${e.text}`}; }); }
 function drawHits(){
@@ -271,7 +277,7 @@ function drawHits(){
   $('#nSure').textContent = cur.hits.filter(h => h.level === 'sure').length; $('#nMaybe').textContent = cur.hits.filter(h => h.level !== 'sure').length;
   for (const h of hs){ h.marks = h.rects.map(r => { const p = cur.pages[r.page], b = el('button', {className: 'hit' + (h.level === 'sure' ? '' : ' m'), title: h.text + (h.fix ? ' → ' + h.fix : ''), ariaLabel: `${h.kind}: ${h.text}`, onclick: () => pick(h)});
     Object.assign(b.style, {left: r.x / p.w * 100 + '%', top: (r.y - 1) / p.h * 100 + '%', width: Math.max(r.w, 6) / p.w * 100 + '%', height: (r.h + 4) / p.h * 100 + '%'}); pages[r.page].append(b); return b; }); }
-  $('#list').replaceChildren(...hs.map(h => h.row = el('button', {className: h.level === 'sure' ? '' : 'm', onclick: () => pick(h)}, el('b', {textContent: h.text}), h.fix ? ` → ${h.fix}` : '', el('div', {className: 'sub', textContent: `${h.rects[0].page + 1}쪽 · ${h.kind}`}))));
+  $('#list').replaceChildren(...hs.map(h => h.row = el('button', {className: h.level === 'sure' ? '' : 'm', onclick: () => pick(h)}, el('b', {textContent: face(h.text)}), h.fix ? ` → ${h.fix}` : '', el('div', {className: 'sub', textContent: `${h.rects[0].page + 1}쪽 · ${h.kind}`}))));
   for (const m of doneMarks()) for (const r of m.rects){ const p = cur.pages[r.page], b = el('div', {className: 'hit ok', title: m.title}); Object.assign(b.style, {left: r.x / p.w * 100 + '%', top: (r.y - 1) / p.h * 100 + '%', width: Math.max(r.w, 6) / p.w * 100 + '%', height: (r.h + 4) / p.h * 100 + '%'}); pages[r.page].append(b); }
   $('#undo').disabled = $('#save').disabled = !cur.steps.length; $('#save').textContent = cur.steps.length ? `수정본 저장 (${cur.steps.flat().length})` : '수정본 저장';
   $('#bulk').disabled = !unknowns().length;
@@ -289,12 +295,13 @@ function pick(h){
   const box = el('div', {className: 'sub', textContent: h.fix === null ? '비슷한 말 찾는 중…' : ''}), can = cur.list[h.p].loc, group = can ? twins(h) : [], many = group.length, fixes = h.fix ? h.fix.split(' / ') : [];
   const input = el('input', {value: fixes[0] || h.text, ariaLabel: '고칠 말'}), chips = el('div', {className: 'c'});
   const chip = w => el('button', {type: 'button', textContent: w, onclick: () => { input.value = w; input.focus(); }}); if (fixes.length > 1) chips.append(...fixes.map(chip));
+  if (isMark(h.text)){ if (h.kind === '깨진 기호') input.value = ''; input.placeholder = '비워 두면 지웁니다'; chips.replaceChildren(el('button', {type: 'button', textContent: '지우기', onclick: () => { input.value = ''; input.focus(); }}), ...['?', '·', '○', '※', '-', '“', '”'].map(chip)); }
   const form = el('form', {onsubmit(e){ e.preventDefault(); fix(h, input.value, false); }}, input, el('button', {textContent: many > 1 ? '이곳만' : '고치기', className: many > 1 ? 'btn' : 'btn main'}));
   const tools = can ? [chips, form, many > 1 ? el('button', {id: 'all', className: 'btn main', textContent: `같은 말 ${many}곳 모두 고치기`, title: [...new Set(group.map(x => x.text))].join(', '), onclick: () => fix(h, input.value, true)}) : '', new Set(group.map(x => x.text)).size > 1 ? el('div', {className: 'sub', textContent: '함께 바뀌는 말: ' + [...new Set(group.map(x => x.text))].join(', ')}) : ''] : [el('div', {className: 'sub', textContent: '머리말·꼬리말·쪽번호는 여기서 고칠 수 없습니다. 한글에서 고쳐 주세요.'})];
-  $('#detail').replaceChildren(el('b', {className: h.level === 'sure' ? 'sure' : 'maybe', textContent: h.free ? h.kind : `${h.level === 'sure' ? '오기' : '확인 필요'} · ${h.kind}`}), el('div', {className: 'w', textContent: h.text}),
+  $('#detail').replaceChildren(el('b', {className: h.level === 'sure' ? 'sure' : 'maybe', textContent: h.free ? h.kind : `${h.level === 'sure' ? '오기' : '확인 필요'} · ${h.kind}`}), el('div', {className: 'w', textContent: face(h.text)}),
     h.fix ? el('div', {className: 'f', textContent: '→ ' + h.fix}) : box, ...tools, el('div', {textContent: h.why}),
     el('div', {className: 'sub', style: 'margin:6px 0'}, '문장: …' + text.slice(Math.max(0, h.s - 20), h.s), el('mark', {textContent: h.text}), text.slice(h.e, h.e + 20) + '…'),
-    h.free ? '' : el('button', {textContent: `‘${term}’ 맞는 말 — 기억하기`, onclick(){
+    h.free || /[?？]/.test(h.text) ? '' : el('button', {textContent: `‘${face(term)}’ 맞는 말 — 기억하기`, onclick(){
       const hs = shown(), after = hs.slice(hs.indexOf(h) + 1);
       for (const w of term === h.text && !/사전|비슷|의심/.test(h.kind) ? [term] : Checker.learn(h.text)) ignored.add(w); keepTerms();
       const left = shown(), next = after.map(x => left.find(y => y.p === x.p && y.s === x.s)).find(Boolean);
@@ -304,7 +311,7 @@ function pick(h){
 function step(d){ const hs = shown(); if (hs.length) pick(hs[sel ? (hs.indexOf(sel) + d + hs.length) % hs.length : d > 0 ? 0 : hs.length - 1]); }
 
 $('#view').onclick = e => { if (!e.target.closest('button')) wordAt(e); };
-$('#undo').onclick = () => { const f = cur, n = f.steps.length; if (!n) return; const last = f.steps[n - 1]; rebuild(f, f.steps.slice(0, -1)); sel = null; refresh(f); say(`되돌림: ${last.to || '(지움)'} → ${last.from}`); };
+$('#undo').onclick = () => { const f = cur, n = f.steps.length; if (!n) return; const last = f.steps[n - 1]; rebuild(f, f.steps.slice(0, -1)); sel = null; refresh(f); say(`되돌림: ${last.to || '(지움)'} → ${face(last.from)}`); };
 $('#save').onclick = saveDoc;
 window.onbeforeunload = e => { if (files.some(f => f.steps.length && f.saved !== f.steps.length)) e.preventDefault(); };
 $('#pick').onchange = e => { const l = [...e.target.files]; e.target.value = ''; openFiles(l); };
