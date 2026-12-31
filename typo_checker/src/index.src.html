@@ -142,6 +142,8 @@ const shown = () => cur ? cur.hits.filter(h => $(h.level === 'sure' ? '#showSure
 function check(f){ f.hits = Checker.run(f.list.map(p => p.text), spell, ignored); for (const h of f.hits) h.rects = rects(f.list[h.p], h.s, h.e);
   f.hits = f.hits.filter(h => h.rects.length).sort((a, b) => a.rects[0].page - b.rects[0].page || a.rects[0].y - b.rects[0].y || a.rects[0].x - b.rects[0].x); }
 
+// 한 줄에 하나, 쉼표도 됨. 띄어 쓴 줄은 낱말로 나누되 법령 이름은 그대로 둔다
+const termList = t => new Set(t.replace(/\uFEFF/g, '').split(/[\n,]+/).map(x => x.trim()).flatMap(x => ignored.has(x) || /법률?$/.test(x) ? [x] : x.split(/\s+/)).filter(Boolean));
 function keepTerms(){ try { localStorage.setItem('hwpTypoIgnore', JSON.stringify([...ignored])); } catch { } for (const f of files) check(f); }
 async function openFiles(list){
   if (!list.length) return;
@@ -218,11 +220,11 @@ $('#bulk').onclick = () => { $('#bulkList').replaceChildren(...unknowns().map(([
 $('#bulkSave').onclick = () => { const on = [...document.querySelectorAll('#bulkList :checked')]; for (const c of on) for (const w of c.words) for (const x of Checker.learn(w)) ignored.add(x);
   $('#bulkBox').close(); if (on.length){ keepTerms(); sel = null; drawHits(); say(`${on.length}개를 기억했습니다.`); } };
 $('#bulkCancel').onclick = () => $('#bulkBox').close();
-$('#termOut').onclick = () => { const a = el('a', {href: URL.createObjectURL(new Blob(['\uFEFF' + $('#termText').value.trim().split(/[\s,]+/).join('\r\n')], {type: 'text/plain'})), download: '오기검사_내용어.txt'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+$('#termOut').onclick = () => { const a = el('a', {href: URL.createObjectURL(new Blob(['\uFEFF' + [...termList($('#termText').value)].join('\r\n')], {type: 'text/plain'})), download: '오기검사_내용어.txt'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 $('#termIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const b = await f.arrayBuffer(); let t; try { t = new TextDecoder('utf-8', {fatal: true}).decode(b); } catch { t = new TextDecoder('euc-kr').decode(b); }
-  $('#termText').value = [...new Set(($('#termText').value + '\n' + t).split(/[\s,]+/).filter(Boolean))].join('\n'); }; // 저장을 눌러야 반영된다
+  $('#termText').value = [...termList($('#termText').value + '\n' + t)].join('\n'); }; // 저장을 눌러야 반영된다
 $('#terms').onclick = () => { $('#termText').value = [...ignored].join('\n'); $('#termBox').showModal(); };
-$('#termSave').onclick = () => { ignored = new Set($('#termText').value.split(/[\s,]+/).filter(Boolean)); keepTerms(); sel = null; $('#termBox').close(); if (cur) drawHits(); };
+$('#termSave').onclick = () => { ignored = termList($('#termText').value); keepTerms(); sel = null; $('#termBox').close(); if (cur) drawHits(); };
 $('#termCancel').onclick = () => $('#termBox').close();
 $('#docs').onchange = e => show(files[e.target.value]);
 $('#showSure').onchange = $('#showMaybe').onchange = () => cur && drawHits();

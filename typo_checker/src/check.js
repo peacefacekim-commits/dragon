@@ -50,9 +50,13 @@ const VOCAB = new Set(('상군 보국 공상 공상군경 전상군경 순직군
   '안장 이장 봉안 묘비 근조기 영구용 유골함 비해당 요건심사 신체검사 재심신체검사 상이등급 등급기준미달 검진의뢰 대부 대부금 취업지원 교육지원 의료지원 위탁병원 생활조정수당 간호수당 영예수당 명예수당 무공영예수당 참전명예수당 사망일시금 생계지원금 이동보훈 ' +
   '호우 호우경보 호우주의보 태풍경보 태풍주의보 대설경보 대설주의보 강풍경보 강풍주의보 한파경보 한파주의보 폭염경보 폭염주의보 재난문자 메모보고 온나라 붙임 별첨 비고 금주 차주 전월 익월 누계 소계 총계 증감 진도율 진행률 집행률 발급률 회신 송부 이첩 시행 시행일 기안 결재 전결 대결 합의 협조 품의 지출결의 예산과목 세목 비목 산출내역 추진내용 추진사항 실시사항 예정사항 조치사항 유의사항 후속조치 광역단체 기초단체 지방정부 국민신문고 정보공개 행정심판 누리집 재택당직 엑셀 연번 천원 백만원 억원 년간 개월간').split(' '));
 /* ── 의학용어: medical.txt(오타 추천에도 씀), medical_more.txt(통과용) ── */
-const TERMS = globalThis.CheckerTerms || {main: '', more: ''}, words_ = t => t.split('\n').filter(l => l[0] !== '#').join(' ').split(/\s+/).filter(Boolean);
-for (const w of words_(TERMS.main)) VOCAB.add(w);
-const MORE = new Set(words_(TERMS.more));
+const TERMS = globalThis.CheckerTerms || {main: '', more: '', bohun: '', law: '', names: ''}, words_ = t => t.split('\n').filter(l => l[0] !== '#').join(' ').split(/\s+/).filter(Boolean);
+for (const w of [...words_(TERMS.main), ...words_(TERMS.bohun)]) VOCAB.add(w);
+const MORE = new Set([...words_(TERMS.more), ...words_(TERMS.law)]);
+/* ── 법령 이름: 띄어쓰기를 뺀 꼴 → 바른 꼴들 ── */
+const pack = t => t.replace(/[\sㆍ·∙・]/g, ''), LAWS = new Map();
+for (const n of TERMS.names.split('\n').filter(Boolean)) LAWS.set(pack(n), [...(LAWS.get(pack(n)) || []), n]);
+const LONG = [...LAWS.keys()].filter(k => k.length >= 12 && /법률$/.test(k)).sort((a, b) => b.length - a.length);
 /* ── 행정 문서에서 흔한 두 글자 말: 이 말과 자모 하나만 다른 드문 말은 의심한다 ── */
 const COMMON = new Set(('가능 가입 가족 감면 감사 강화 개선 개인 개정 개최 거주 건강 검사 검토 결과 결산 결재 결정 결제 경과 경우 계속 계약 계좌 계획 고객 고시 공개 공고 공공 공무 공문 공사 공유 공적 과제 관계 관내 관련 관리 관할 교부 교육 구분 구성 구축 국가 국립 국민 권고 권리 규정 규칙 근거 근로 근무 금액 기간 기관 기념 기록 기본 기준 기타 기한 ' +
   '납부 내부 내역 내용 노인 누계 단계 단체 담당 당직 대상 대장 대책 대표 도입 독립 동의 등급 등록 등본 마감 매월 면제 명단 명예 모집 목록 목적 묘지 문서 문의 물품 미납 민원 반납 반영 발굴 발급 발생 발송 발표 방문 방법 방안 방침 배부 배우 배정 배치 법령 법률 변경 변동 별도 병원 보건 보고 보관 보상 보완 보조 보증 보험 보호 복지 본인 부과 부담 부서 부양 분기 분류 비용 비율 ' +
@@ -67,10 +71,11 @@ const JOSA = '(은|는|이|가|을|를|의|에|과|와|로|으로|도|만|에서
 const SUF = new RegExp('^(팀|과|율|률|증|금|철|별|중|비|용|자|인|법|제|건|액|국|부|처|청|관|서|실|장|식|군|원|권|료|일|상|적|화|형|급|계|표|소|님|측|간|분|전|후|내|외|등|당|차|회|기|록|책|단|반|대|처|성|력|물|품|지|안|값|명|망|줄|하|술)' + JOSA + '$');
 
 function run(paras, spell, mine = new Set()){
-  const inVocab = w => VOCAB.has(w) || MORE.has(w) || mine.has(w), targets = [...VOCAB, ...mine];
+  const inVocab = w => VOCAB.has(w) || MORE.has(w) || mine.has(w), targets = [...VOCAB, ...mine], bySize = new Map();
+  for (const v of targets) bySize.has(v.length) ? bySize.get(v.length).push(v) : bySize.set(v.length, [v]);
   const out = [], cache = new Map();
   const known = w => { let v = cache.get(w); if (v === undefined) cache.set(w, v = inVocab(w) || spell(w)); return v; };
-  const vocabJosa = w => { const m = w.match(/^(.+?)(은|는|이|가|을|를|의|에|과|와|로|으로|도|만|에서|에게|까지|부터|이며|입니다|임|별)$/); return !!m && inVocab(m[1]) && josaOk(m[1], m[2]); };
+  const vocabJosa = w => { const m = w.match(/^(.+?)(은|는|이|가|을|를|의|에|과|와|로|으로|도|만|에서|에게|까지|부터|에게는|에는|까지의|이나|나|이고|인|으로서|로서|이라는|라는|이란|란|이며|입니다|임|별로|별|등|등을|등의|등에|등이|등은|된|할|하는|한|하고|하여)$/); return !!m && inVocab(m[1]) && josaOk(m[1], m[2]); };
   const memo = new Map();
   function accept(w){ // 복합명사는 아는 말로 쪼개지는지 본다
     if (memo.has(w)) return memo.get(w);
@@ -97,16 +102,33 @@ function run(paras, spell, mine = new Set()){
   const docYear = [...years].sort((a, b) => b[1] - a[1])[0]?.[0];
 
   paras.forEach((t, p) => {
+    laws(t, p);
     for (const [list, level] of [[TYPO, 'sure'], [MAYBE, 'maybe']]) for (const [re, to, why] of list) for (const m of t.matchAll(re)){
       const fix = typeof to === 'function' ? to(...m) : to.replace(/\$(\d)/g, (_, k) => m[k] ?? '');
       if (fix === m[0]) continue;
       // 낱말 단위로 넓혀 보여 준다
       let s = m.index, e = s + m[0].length; while (s > 0 && /[가-힣]/.test(t[s - 1])) s--; while (e < t.length && /[가-힣]/.test(t[e])) e++;
+      if (why === '조사가 겹쳤습니다.'){ const w = t.slice(s, e); let ok = inVocab(w) || vocabJosa(w); for (let n = 3; !ok && n <= w.length; n++) ok = spell(w.slice(-n)); if (ok) continue; } // 협의의, 나이가
       add(p, s, e, level, level === 'sure' ? '맞춤법' : '표현', (t.slice(s, m.index) + fix + t.slice(m.index + m[0].length, e)).replace(/ {2,}/g, ' '), why || '바른 표기를 확인하세요.');
     }
     dates(t, p); symbols(t, p);
   });
 
+  function laws(t, p){
+    const dot = a => a.replace(/[ㆍ·∙・]/g, 'ㆍ').replace(/\s+/g, ' '), same = (a, b) => dot(a) === dot(b);
+    const say = (s, e, names) => add(p, s, e, 'maybe', '법령 이름', names[0], '법령의 바른 이름은 ‘' + names[0] + '’입니다. 옛 이름을 일부러 쓴 것이면 그대로 두세요.');
+    for (const m of t.matchAll(/「([^」]{4,80})」/g)){
+      const name = m[1].replace(/\s*(시행령|시행규칙)?\s*$/, ''), k = pack(name), s = m.index + 1, e = s + name.length; if (!/법률?$/.test(k)) continue;
+      const hit = LAWS.get(k); if (hit){ if ((k.length >= 12 || /보훈|유공|제대군인|고엽제/.test(k)) && !hit.some(n => same(name, n))) say(s, e, hit); continue; }
+      if (k.length < 10) continue;
+      const near = LONG.filter(x => Math.abs(x.length - k.length) <= 2 && far(x, k) <= 2); if (near.length) say(s, e, LAWS.get(near[0]));
+    }
+    if (!/법\s?률/.test(t)) return;
+    const at = [...t].flatMap((c, i) => /[\sㆍ·∙・]/.test(c) ? [] : [i]), flat = pack(t); if (at.length !== flat.length) return;
+    for (const k of LONG) for (let i = flat.indexOf(k); i >= 0; i = flat.indexOf(k, i + 1)){
+      const s = at[i], e = at[i + k.length - 1] + 1; if (s && /[가-힣]/.test(t[s - 1])) continue;
+      if (!LAWS.get(k).some(n => same(t.slice(s, e), n))) say(s, e, LAWS.get(k)); }
+  }
   function dates(t, p){
     let prev = null;
     const re = /(?:(?<!\d)((?:19|20)\d\d)\s?[.년]\s?|(?<![\d.,]))(\d{1,2})\s?[.월]\s?(\d{1,2})(?!\d)(\s?[.일])?(?:\s?\(([월화수목금토일])\))?/g;
@@ -176,7 +198,7 @@ function run(paras, spell, mine = new Set()){
   function slipOf(w){
     if (w.length < 3) return null;
     for (let n = w.length; n >= 3 && n >= w.length - 2; n--){ const stem = w.slice(0, n), rest = w.slice(n); if (rest && !new RegExp('^' + JOSA + '$').test(rest)) continue;
-      for (const v of targets) if (v.length === n && oneJamo(stem, v)) return [v + rest, 0]; }
+      for (const v of bySize.get(n) || []) if (oneJamo(stem, v)) return [v + rest, 0]; }
     const c = [...freq].find(([c, n]) => n >= 3 && n > freq.get(w) * 2 && c.length === w.length && c[c.length - 1] === w[w.length - 1] && oneJamo(w, c));
     return c || null;
   }
@@ -184,8 +206,8 @@ function run(paras, spell, mine = new Set()){
   const common = [...freq].filter(([w, n]) => n >= 2 && w.length >= 3);
   for (const [p, i, w] of words){
     const t = paras[p];
-    if (w.length < 2 || /\d\s?$/.test(t.slice(0, i)) && w.length <= 3) continue; // 단위(건, 천원 등)
-    if (vocabJosa(w) || inVocab(w)) continue;
+    if (w.length < 2 || /\d\s?$/.test(t.slice(0, i)) && (w.length <= 3 || /^[가-힣]{1,2}([가-하]목)?(까지|부터|에서|마다|보다|으로|이며|이고|이상|이하|미만)?(의|은|는|만|도|에|을|를|이|가|과|와)?$/.test(w))) continue; // 단위(건, 천원 등)
+    if (vocabJosa(w) || inVocab(w) || /^[가-하]목(까지|부터|에서)?(의|은|는|에|을|과|이나)?$/.test(w)) continue;
     const flag = d => add(p, i, i + w.length, 'maybe', '의심', d[1].join(' / '), `‘${d[0]}’은(는) 있는 말이지만 이런 문서에는 드뭅니다. ${d[2].map(x => `‘${x}’`).join(' 또는 ')}을(를) 잘못 쓴 것인지 확인하세요.`);
     const slip = slipOf(w); // 우연히 아는 말로 풀려도, 용어나 문서 속 잦은 말과 자모 하나만 다르면 알린다
     if (slip && (!known(w) || w.length >= 4 && !slip[1])){
@@ -210,6 +232,8 @@ if (d) flag(d);
   }
   return out.sort((a, b) => a.p - b.p || a.s - b.s);
 }
+function far(a, b){ // 글자 단위로 몇 군데 다른가
+  let r = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++){ const q = [i]; for (let k = 1; k <= b.length; k++) q[k] = Math.min(q[k - 1] + 1, r[k] + 1, r[k - 1] + (a[i - 1] !== b[k - 1])); r = q; } return r[b.length]; }
 function oneSyllable(a, b){ // 한 글자가 빠지거나 더 들어감
   const [s, l] = a.length < b.length ? [a, b] : [b, a]; let i = 0; while (i < s.length && s[i] === l[i]) i++; return s.slice(i) === l.slice(i + 1);
 }
@@ -223,7 +247,8 @@ function oneJamo(a, b){
 }
 function josaOk(stem, j){
   const k = jong(stem[stem.length - 1]); if (k < 0) return true;
-  if (/^[은이을과]$/.test(j)) return k > 0; if (/^[는가를와]$/.test(j)) return k === 0;
+  if (/^([은이을과인]|이며|이나|이고|이란|이라는)$/.test(j)) return k > 0; if (/^([는가를와나란]|라는)$/.test(j)) return k === 0;
+  if (j === '로서') return k === 0 || k === 8; if (j === '으로서') return k > 0 && k !== 8;
   if (j === '으로') return k > 0 && k !== 8; if (j === '로') return k === 0 || k === 8; return true;
 }
 // 자모 차이가 작은 추천만 남긴다
