@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
-const [rhwp, hun, dic] = process.argv.slice(2);
+const [rhwp, hun, dic, out] = process.argv.slice(2); // out을 주면 그 파일로 저장하고 개인 용어(work.txt)도 넣는다. 개인 용어는 공개 저장소에 올리지 않는다.
 const here = p => fileURLToPath(new URL(p, import.meta.url)), text = f => fs.readFileSync(f, 'utf8');
+const mine = f => out && fs.existsSync(here(f)) ? '\n' + text(here(f)) : '';
 const inline = js => js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 const r = inline(text(rhwp + '/rhwp.js')
   .replace(/^export \{ initSync, __wbg_init as default \};$/m, 'return {init: __wbg_init, HwpDocument};')
@@ -15,5 +16,5 @@ if (/^export |^import |import\.meta/m.test(r + h)) throw Error('라이브러리 
 const data = (id, f) => `<script type="text/plain" id="${id}">${zlib.gzipSync(fs.readFileSync(f), {level: 9}).toString('base64')}</script>`;
 const lic = [rhwp + '/LICENSE', rhwp + '/notices/THIRD_PARTY_LICENSES.md', hun + '/COPYING.MPL', dic + '/license'].map(text).join('\n\n----\n\n').replace(/</g, '&lt;');
 const add = [`<script type="text/plain" id="licenses">${lic}</script>`, `<script>const RHWP = (() => {\n${r}\n})();</script>`, `<script>const HunspellModule = (() => {\n${h}\n})();</script>`,
-  data('rhwpWasm', rhwp + '/rhwp_bg.wasm'), data('hunWasm', hun + '/wasm/hunspell.wasm'), data('koAff', dic + '/index.aff'), data('koDic', dic + '/index.dic'), `<script>globalThis.CheckerTerms = ${JSON.stringify({main: text(here('medical.txt')), more: text(here('medical_more.txt')), bohun: text(here('bohun.txt')), law: text(here('law_words.txt')), names: text(here('law_names.txt'))})};</script>`, `<script>${inline(text(here('check.js')))}</script>`].join('\n');
-fs.writeFileSync(here('../한글오기검사.html'), text(here('index.src.html')).replace('<!--LIB-->', () => add));
+  data('rhwpWasm', rhwp + '/rhwp_bg.wasm'), data('hunWasm', hun + '/wasm/hunspell.wasm'), data('koAff', dic + '/index.aff'), data('koDic', dic + '/index.dic'), `<script>globalThis.CheckerTerms = ${JSON.stringify({main: text(here('medical.txt')), more: text(here('medical_more.txt')), bohun: text(here('bohun.txt')) + mine('work.txt'), law: text(here('law_words.txt')) + mine('work_pass.txt'), names: text(here('law_names.txt'))})};</script>`, `<script>${inline(text(here('check.js')))}</script>`].join('\n');
+fs.writeFileSync(out || here('../한글오기검사.html'), text(here('index.src.html')).replace('<!--LIB-->', () => add));
