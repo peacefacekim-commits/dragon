@@ -31,10 +31,14 @@ input.file{position:absolute;width:1px;height:1px;opacity:0}
 .hit.m{background:#ffb30033;border-bottom-color:#e08a00}
 .hit:hover{background:#ff525266}.hit.m:hover{background:#ffb30066}
 .hit.ok{background:#2e9e5b33;border-bottom-color:#1b6e3c;pointer-events:none}
+.hit.tidy{background:#2f6fd022;border-bottom-color:#2f6fd0;pointer-events:none}
 .hit.on{background:#ffe60088;outline:3px solid var(--accent);z-index:2}
 aside{background:#fff;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 #detail{padding:14px;border-bottom:1px solid var(--line);min-height:190px;overflow-wrap:anywhere}
 #detail .w{font-size:18px;font-weight:700;margin:2px 0}
+.tidyRow{display:flex;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.tidyRow>div{flex:1;min-width:0}
+.tidyRow button{flex:none}
 #detail form{display:flex;gap:6px;margin:8px 0 4px}
 #detail form input{flex:1;min-width:0;font:inherit;font-size:16px;padding:5px 8px;border:1px solid #9fb0c4;border-radius:6px}
 #detail .c{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
@@ -67,11 +71,17 @@ textarea{width:100%;font:inherit;padding:8px;margin-bottom:10px;border:1px solid
   <button id="prev" title="이전 (↑)" disabled>◀ 이전</button><button id="next" title="다음 (↓)" disabled>다음 ▶</button>
   <button id="out" aria-label="축소">−</button><button id="fit">맞춤</button><button id="in" aria-label="확대">＋</button>
   <button id="bulk" disabled title="모르는 말 한꺼번에 등록">한꺼번에 등록</button>
+  <button id="tidy">문서 정리</button>
   <button id="terms">내 용어</button>
   <button id="full">전체 화면</button>
 </header>
 <div id="view" tabindex="0"><div id="empty">HWP·HWPX 파일을 여기로 끌어 놓거나<br>왼쪽 위 ‘파일 열기’를 누르세요.<br><br>고친 문서는 ‘수정본 저장’을 눌러 새 파일로 받습니다.<br>파일은 이 PC 안에서만 다루며, 원본은 바뀌지 않습니다.</div></div>
 <aside><div id="detail"><span class="sub">표시된 곳을 누르면 설명이 나옵니다.</span></div><div id="list"></div></aside>
+<dialog id="tidyBox"><b>문서 정리</b><p class="sub">글 내용은 그대로 두고 자간·줄 간격만 조금 바꿉니다. 마음에 안 들면 되돌릴 수 있습니다.</p>
+  <p><label><input type="checkbox" id="tTail" checked> 몇 글자만 다음 줄로 넘어간 문단을 당기기</label><br><span class="sub">끝줄이 <select id="tMax"><option>2</option><option selected>4</option><option>6</option><option>8</option></select>글자 이하일 때, 자간은 <select id="tLimit"><option value="5">-5%</option><option value="8" selected>-8%</option><option value="12">-12%</option></select>까지만</span></p>
+  <p><label><input type="checkbox" id="tPage" checked> 몇 줄만 넘어간 쪽을 앞쪽으로 당기기</label><br><span class="sub">줄 간격은 <select id="tLine"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option></select>%p까지만 줄임</span></p>
+  <p><label><input type="checkbox" id="tHead" checked> 쪽 끝에 제목만 남으면 다음 쪽으로 넘기기</label></p>
+  <button id="tidyGo" class="btn main">정리하기</button> <button id="tidyClose">닫기</button></dialog>
 <dialog id="termBox"><b>내 용어</b><p class="sub">등록한 말은 다음 문서부터 표시하지 않고, 그 말의 오타는 찾아 줍니다. 한 줄에 하나씩 적거나 여러 개를 붙여 넣으세요. 지우면 다시 검사합니다.</p><textarea id="termText" rows="14" aria-label="내 용어 목록"></textarea><div><button id="termSave">저장</button> <button id="termCancel">취소</button> <button id="termOut">파일로 내보내기</button> <label class="btn">파일에서 합치기<input class="file" id="termIn" type="file" accept=".txt"></label></div></dialog>
 <dialog id="bulkBox"><b>모르는 말 한꺼번에 등록</b><p class="sub">이 문서에서 사전에 없던 말입니다. <b>맞는 말만</b> 골라 등록하세요. 오타를 등록하면 다음부터 찾지 못합니다.</p><div id="bulkList"></div><div><button id="bulkSave">고른 말 등록</button> <button id="bulkCancel">취소</button></div></dialog>
 <script type="text/plain" id="licenses">MIT License
@@ -19551,6 +19561,25 @@ function records(b){ // 본문 기록 → [{tag, level, data}]
 function unrecords(list){ return join(list.flatMap(r => { const n = r.data.length, h = new Uint8Array(n < 4095 ? 4 : 8), w = new DataView(h.buffer); w.setUint32(0, (r.tag | r.level << 10 | Math.min(n, 4095) << 20) >>> 0, true); if (n >= 4095) w.setUint32(4, n, true); return [h, r.data]; })); }
 const units = d => Array.from({length: d.length >> 1}, (_, i) => d[i * 2] | d[i * 2 + 1] << 8), LONG = /^([1-9]|1[1246789]|15|2[0-3])$/;
 function glyphs(d){ const u = units(d), out = []; for (let i = 0; i < u.length;){ const c = u[i]; if (c < 32 && LONG.test(c)){ if (c === 9) out.push([' ', -1]); i += 8; } else { if (c >= 32) out.push([String.fromCharCode(c), i]); else if (c !== 13) out.push([c === 24 ? '-' : ' ', -1]); i++; } } return out; } // [글자, 자리]. 자리 -1은 고칠 수 없는 기호
+function shaper(file){ // 글자·문단 모양을 복사해 조금 바꾼 새 모양을 문서 정보 끝에 더한다. 원래 모양은 그대로 둔다
+  const info = file.list.find(x => x.path === 'DocInfo'), rs = records(bodyOf(file.list, info)), memo = new Map(); let dirty = false;
+  const add = (tag, slot, id, how, fix) => { const k = tag + '|' + id + '|' + how; if (memo.has(k)) return memo.get(k); const at = rs.flatMap((r, i) => r.tag === tag ? [i] : []); if (!rs[at[id]]) throw Error('글자 모양을 찾지 못했습니다.');
+    const d = rs[at[id]].data.slice(); fix(d, new DataView(d.buffer)); rs.splice(at[at.length - 1] + 1, 0, {...rs[at[id]], data: d}); const m = rs.findIndex(r => r.tag === 17), c = rs[m].data.slice(), w = new DataView(c.buffer); w.setInt32(slot * 4, w.getInt32(slot * 4, true) + 1, true); rs[m] = {...rs[m], data: c}; dirty = true; memo.set(k, at.length); return at.length; };
+  return {
+    char: (id, by) => add(21, 9, id, by, (d, v) => { for (let i = 21; i < 28; i++) v.setInt8(i, Math.max(-50, v.getInt8(i) + by)); }),
+    para: (id, e) => add(25, 13, id, e.line + '/' + e.keep, (d, v) => { if (e.keep) v.setUint32(0, (v.getUint32(0, true) | 1 << 17) >>> 0, true); if (e.line){ if (v.getUint32(0, true) & 3) throw Error('줄 간격 방식이 다릅니다.'); v.setInt32(24, v.getInt32(24, true) + e.line, true); if (d.length >= 54) v.setInt32(50, v.getInt32(50, true) + e.line, true); } }),
+    async done(pack){ if (dirty) info.data = await pack(unrecords(rs)); },
+  };
+}
+function formatPara(rs, h, e, shape){
+  const w0 = rs[h].data.slice(), w = new DataView(w0.buffer);
+  if (e.spacing) for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70; k++) if (rs[k].tag === 68){ const d = rs[k].data.slice(), v = new DataView(d.buffer); for (let p = 4; p < d.length; p += 8) v.setUint32(p, shape.char(v.getUint32(p, true), e.spacing), true); rs[k] = {...rs[k], data: d}; }
+  if (e.line || e.keep) w.setUint16(8, shape.para(w.getUint16(8, true), e), true);
+  w.setUint16(16, 0, true); rs[h] = {...rs[h], data: w0}; for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70; k++) if (rs[k].tag === 69){ rs.splice(k, 1); break; }
+}
+function dropLines(rs){ // 쪽 나눔이 달라지므로 본문 문단의 줄 위치를 모두 지워 한글이 다시 잡게 한다
+  for (let k = 0; k < rs.length; k++) if (rs[k].tag === 66 && rs[k].level === 0) for (let q = k + 1; q < rs.length && rs[q].tag >= 67 && rs[q].tag <= 70; q++) if (rs[q].tag === 69){ const d = rs[k].data.slice(); new DataView(d.buffer).setUint16(16, 0, true); rs[k] = {...rs[k], data: d}; rs.splice(q, 1); break; }
+}
 function patchPara(rs, h, e){ // h: 문단 머리 기록의 번호
   const part = t => { for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70 && rs[k].level === rs[h].level + 1; k++) if (rs[k].tag === t) return k; return -1; };
   const ti = part(67), cs = glyphs(rs[ti].data), i = locate(cs.map(c => c[0]).join(''), e), cut = cs.slice(i, i + e.old.length);
@@ -19571,12 +19600,15 @@ async function hwp(original, edits){ // 고친 문단의 기록만 바꾼다. ed
     if (!secs.has(e.sec)){ const f = file.list.find(x => x.path === 'BodyText/Section' + e.sec); if (!f) throw Error('본문을 찾지 못했습니다.'); secs.set(e.sec, {f, rs: records(bodyOf(file.list, f))}); }
     if (found.has(e.key)) continue;
     const {rs} = secs.get(e.sec); let a = -1; for (let n = -1, k = 0; k < rs.length; k++) if (rs[k].tag === 66 && rs[k].level === 0 && ++n === e.para){ a = k; break; }
-    const same = []; for (let k = a; a >= 0 && k < rs.length && (k === a || rs[k].level > 0); k++) if (rs[k].tag === 66){ const t = rs[k + 1]; if (t?.tag === 67 && bare(glyphs(t.data).map(c => c[0]).join('')) === bare(e.before)) same.push(rs[k]); if (e.top) break; }
+    const same = []; for (let k = a; a >= 0 && k < rs.length && (k === a || rs[k].level > 0); k++) if (rs[k].tag === 66){ const t = rs[k + 1]?.tag === 67 ? bare(glyphs(rs[k + 1].data).map(c => c[0]).join('')) : ''; if (t === bare(e.before)) same.push(rs[k]); if (e.top) break; }
     const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); p.mark = e.key; found.set(e.key, p);
   }
-  for (const e of edits){ const {rs} = secs.get(e.sec); patchPara(rs, rs.findIndex(r => r.mark === e.key), e); }
+  const shape = shaper(file), flow = new Set();
+  for (const e of edits){ const {rs} = secs.get(e.sec), h = rs.findIndex(r => r.mark === e.key); if (e.fmt){ formatPara(rs, h, e, shape); flow.add(rs); } else patchPara(rs, h, e); }
+  for (const rs of flow) dropLines(rs);
   const packed = file.list.find(x => x.path === 'FileHeader').data[36] & 1;
-  for (const {f, rs} of secs.values()){ const b = unrecords(rs); f.data = packed ? await pipe(b, new CompressionStream('deflate-raw')) : b; }
+  const pack = async b => packed ? pipe(b, new CompressionStream('deflate-raw')) : b; await shape.done(pack);
+  for (const {f, rs} of secs.values()) f.data = await pack(unrecords(rs));
   return writeCfb(file);
 }
 
@@ -19636,7 +19668,11 @@ function chars(p){ // 문단 자신의 글자 → [글자, 글자 마디, 위치
 const nth = (text, w, at) => { let n = 0; for (let i = text.indexOf(w); i >= 0 && i < at; i = text.indexOf(w, i + 1)) n++; return n; };
 function locate(text, e){ let i = -1; for (let n = nth(e.before, e.old, e.o); n >= 0; n--){ i = text.indexOf(e.old, i + 1); if (i < 0) break; } return i; }
 async function hwpx(original, edits){ // edits: [{sec, para, order, before, o, old, text}] 고친 순서대로
-  const zip = readZip(original), docs = new Map(), found = new Map();
+  const zip = readZip(original), docs = new Map(), found = new Map(), flow = new Set(), memo = new Map(); let head = null;
+  const parse = async (name, what) => { const f = zip.find(f => f.name === name); if (!f) throw Error(what + '을 찾지 못했습니다.'); const s = new TextDecoder().decode(await unzip(f)), dom = new DOMParser().parseFromString(s, 'application/xml'); if (dom.getElementsByTagName('parsererror').length) throw Error(what + '을 읽지 못했습니다.'); return {f, dom, decl: (s.match(/^\uFEFF?<\?xml[^>]*\?>/) || [''])[0]}; };
+  const all = (n, name) => [...n.getElementsByTagName('*')].filter(x => x.localName === name);
+  const shape = (name, id, how, fix) => { const k = name + '|' + id + '|' + how; if (memo.has(k)) return memo.get(k); const list = all(head.dom, name), from = list.find(x => x.getAttribute('id') === id); if (!from) throw Error('글자 모양을 찾지 못했습니다.');
+    const c = from.cloneNode(true), n = String(Math.max(...list.map(x => +x.getAttribute('id'))) + 1), box = from.parentNode; c.setAttribute('id', n); fix(c); box.append(c); if (box.hasAttribute('itemCnt')) box.setAttribute('itemCnt', +box.getAttribute('itemCnt') + 1); memo.set(k, n); return n; };
   for (const e of edits){
     if (!docs.has(e.sec)){ const f = zip.find(f => f.name === `Contents/section${e.sec}.xml`); if (!f) throw Error('본문을 찾지 못했습니다.');
       const s = new TextDecoder().decode(await unzip(f)), dom = new DOMParser().parseFromString(s, 'application/xml'); if (dom.getElementsByTagName('parsererror').length) throw Error('본문을 읽지 못했습니다.');
@@ -19644,13 +19680,19 @@ async function hwpx(original, edits){ // edits: [{sec, para, order, before, o, o
     if (!found.has(e.key)){ const top = kids(docs.get(e.sec).dom.documentElement, 'p')[e.para], same = !top ? [] : [top, ...[...top.getElementsByTagName('*')].filter(x => x.localName === 'p')].filter(x => bare(chars(x).map(c => c[0]).join('')) === bare(e.before));
       const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); found.set(e.key, p); }
   }
+  if (edits.some(e => e.fmt)) head = await parse('Contents/header.xml', '서식 정보');
   for (const e of edits){ // 자리를 모두 정한 뒤에 고친다. 같은 글이 든 칸의 순서가 밀리지 않게
+    if (e.fmt){ const p = found.get(e.key); flow.add(docs.get(e.sec));
+      if (e.spacing) for (const r of kids(p, 'run')) r.setAttribute('charPrIDRef', shape('charPr', r.getAttribute('charPrIDRef'), e.spacing, c => { for (const x of kids(c, 'spacing')) for (const a of [...x.attributes]) if (/^-?\d+$/.test(a.value)) x.setAttribute(a.name, Math.max(-50, +a.value + e.spacing)); }));
+      if (e.line || e.keep) p.setAttribute('paraPrIDRef', shape('paraPr', p.getAttribute('paraPrIDRef'), e.line + '/' + e.keep, c => { if (e.line) for (const x of all(c, 'lineSpacing')){ if (x.getAttribute('type') !== 'PERCENT') throw Error('줄 간격 방식이 다릅니다.'); x.setAttribute('value', +x.getAttribute('value') + e.line); } if (e.keep) for (const x of all(c, 'breakSetting')) x.setAttribute('keepWithNext', '1'); }));
+      for (const l of kids(p, 'linesegarray')) l.remove(); continue; }
     const p = found.get(e.key), cs = chars(p), text = cs.map(c => c[0]).join(''), i = locate(text, e);
     const cut = i < 0 ? [] : cs.slice(i, i + e.old.length); if (!cut.length || cut.some(c => !c[1])) throw Object.assign(Error('고칠 글자를 찾지 못했습니다.'), {key: e.key});
     for (let k = cut.length - 1; k >= 0; k--){ const [, n, at] = cut[k]; n.data = n.data.slice(0, at) + (k ? '' : e.text) + n.data.slice(at + 1); }
     for (const l of kids(p, 'linesegarray')) l.remove(); // 줄 위치는 한글이 열 때 다시 잡는다
   }
-  for (const {f, dom, decl} of docs.values()) await rezip(f, new TextEncoder().encode(decl + new XMLSerializer().serializeToString(dom.documentElement)));
+  for (const {dom} of flow) for (const p of kids(dom.documentElement, 'p')) for (const l of kids(p, 'linesegarray')) l.remove();
+  for (const {f, dom, decl} of [...docs.values(), ...(head ? [head] : [])]) await rezip(f, new TextEncoder().encode(decl + new XMLSerializer().serializeToString(dom.documentElement)));
   return writeZip(zip);
 }
 return {hwp, hwpx, changed, inflate, readCfb, writeCfb};
@@ -19745,6 +19787,7 @@ function plan(f, h, to){ // 표시된 말 → 실제로 바꿀 최소 부분
 }
 const size1 = t => [...t].length;
 function edit(d, e){
+  if (e.fmt) return format(d, e);
   const l = e.loc, before = fullText(d, l), cs = [...before], n = size1(e.old), m = size1(e.text); if (cs.slice(e.o, e.o + n).join('') !== e.old) throw Error('글자 위치가 맞지 않습니다.');
   const add = (o, t) => l.path ? d.insertTextInCellByPath(l.sec, l.para, l.path, o, t) : d.insertText(l.sec, l.para, o, t), del = (o, n) => l.path ? d.deleteTextInCellByPath(l.sec, l.para, l.path, o, n) : d.deleteText(l.sec, l.para, o, n);
   if (e.text) add(e.o + 1, e.text); if (n > 1) del(e.o + 1 + m, n - 1); del(e.o, 1);
@@ -19752,7 +19795,79 @@ function edit(d, e){
   e.before = before;
 }
 function refresh(f){ const v = $('#view'), top = v.scrollTop; Object.assign(f, layout(f.doc)); check(f); drawPages(); v.scrollTop = top; drawHits(); }
-function rebuild(f, steps){ f.doc.free(); f.doc = new RHWP.HwpDocument(f.bytes); f.steps = []; for (const s of steps){ for (const e of s) edit(f.doc, e); f.steps.push(s); } }
+/* ── 문서 정리: 자간·줄 간격 ── */
+const J = JSON.parse, ask = (d, l, body, cell, ...a) => J(l.path ? d[cell](l.sec, l.para, l.path, ...a) : d[body](l.sec, l.para, ...a));
+const long = (d, l) => l.path ? d.getCellParagraphLengthByPath(l.sec, l.para, l.path) : d.getParagraphLength(l.sec, l.para);
+function charRuns(d, l){ return ask(d, l, 'getCharShapeRuns', 'getCharShapeRunsInCellByPath', 0, long(d, l)).map(r => ({a: r.startOffset, b: r.endOffset, sp: ask(d, l, 'getCharPropertiesAt', 'getCellCharPropertiesAtByPath', r.startOffset).spacings})).filter(r => r.b > r.a); }
+function setSpacing(d, l, runs, by){ for (const r of runs) ask(d, l, 'applyCharFormat', 'applyCharFormatInCellByPath', r.a, r.b, JSON.stringify({spacings: r.sp.map(x => Math.max(-50, x + by))})); }
+const paraProps = (d, l) => ask(d, l, 'getParaPropertiesAt', 'getCellParaPropertiesAtByPath');
+const setPara = (d, l, p) => ask(d, l, 'applyParaFormat', 'applyParaFormatInCellByPath', JSON.stringify(p));
+function lineStarts(d, l){ const n = long(d, l), out = []; for (let i = 0; i < n && out.length < 200;){ const q = ask(d, l, 'getLineInfo', 'getLineInfoInCellByPath', i); if (q.charEnd <= i) break; out.push(q.charStart); i = q.charEnd; } return out; }
+function format(d, e){
+  e.before = fullText(d, e.loc);
+  if (e.spacing) setSpacing(d, e.loc, charRuns(d, e.loc), e.spacing); if (e.line) setPara(d, e.loc, {lineSpacing: paraProps(d, e.loc).lineSpacing + e.line}); if (e.keep) setPara(d, e.loc, {keepWithNext: true});
+  if (fullText(d, e.loc) !== e.before) throw Error('글이 달라졌습니다.');
+}
+const locKey = l => l.path ? null : `${l.sec}||||${l.para}`, brief = t => { t = t.trim(); return t.length > 22 ? t.slice(0, 21) + '…' : t; };
+function tidyTails(f, max, limit){ // 끝줄에 몇 글자만 남은 문단: 줄이 하나 줄 때까지 자간을 1%씩 좁힌다
+  const ops = [], d = f.doc; let hard = 0; d.beginBatch(); try { // 쪽 나누기는 끝에 한 번만
+  for (const p of f.list){ const l = p.loc; if (!l) continue; const cs = [...fullText(d, l)]; if (cs.length < 12) continue;
+    const ls = lineStarts(d, l), n = ls.length; if (n < 2) continue; const tail = cs.slice(ls[n - 1]).join('').trim(); if (!tail || [...tail.replace(/\s/g, '')].length > max || cs.slice(0, ls[n - 1]).includes('\n')) continue;
+    const runs = charRuns(d, l), used = f.steps.flat().reduce((k, e) => k - (e.key === p.key && e.spacing || 0), 0); let ok = 0;
+    setSpacing(d, l, runs, -1); setSpacing(d, l, runs, 0); // 먼저 이 도구의 줄 계산이 한글이 저장해 둔 줄 수와 맞는지 본다
+    if (lineStarts(d, l).length === n) for (let k = 1; k < limit - used && !ok; k++){ setSpacing(d, l, runs, -k); if (lineStarts(d, l).length < n) ok = k + 1; } // 글꼴 차이에 대비해 1% 더
+    setSpacing(d, l, runs, 0); if (ok) ops.push({fmt: true, key: p.key, loc: l, spacing: -ok, note: `자간 -${ok}%`, name: brief(p.text), why: `끝줄 ‘${tail}’ 당김`}); else hard++;
+  } } finally { d.endBatch(); }
+  return {ops, hard};
+}
+function pageFill(f){ // 쪽마다 글이 어디까지 찼는지(0~1)와 본문 문단 범위
+  return f.pages.map((_, n) => { const i = J(f.doc.getPageInfo(n)), top = i.marginTop + i.marginHeader, end = i.height - i.marginBottom - i.marginFooter; let y = top, lines = new Set(), a = Infinity, b = -1;
+    for (const p of f.list) if (p.loc) for (const c of p.at) if (c && c.page === n){ y = Math.max(y, c.y + c.h); lines.add(Math.round(c.y)); a = Math.min(a, p.loc.para); b = Math.max(b, p.loc.para); }
+    return {fill: (y - top) / (end - top), lines: lines.size, a, b, sec: i.sectionIndex}; });
+}
+function tidyPages(f, limit){ // 앞쪽이 꽉 차고 끝쪽에 몇 줄만 있으면, 이어진 쪽들의 줄 간격을 조금 줄여 한 쪽을 없앤다
+  const d = f.doc, ops = [], g = pageFill(f); let hard = 0;
+  for (let n = g.length - 1; n > 0; n--){ if (!(g[n].lines && g[n].lines <= 5 && g[n].fill < .25 && g[n - 1].fill > .8 && g[n].sec === g[n - 1].sec)) continue;
+    let s = n - 1; while (s > 0 && g[s - 1].fill > .8 && g[s - 1].sec === g[n].sec && g[s].a <= g[s - 1].b + 1 && n - s < 5) s--;
+    const from = Math.min(...g.slice(s, n + 1).map(x => x.a)), to = Math.max(...g.slice(s, n + 1).map(x => x.b)), was = [], total = d.pageCount();
+    for (let q = from; q <= to; q++){ const l = {sec: g[n].sec, para: q}, p = paraProps(d, l); if (p.lineSpacingType === 'Percent' && p.lineSpacing > 110) was.push([l, p.lineSpacing]); }
+    const put = k => { d.beginBatch(); try { for (const [l, v] of was) setPara(d, l, {lineSpacing: Math.max(100, v - k)}); } finally { d.endBatch(); } }; let ok = 0;
+    for (let k = 1; k < limit && !ok; k += limit > 10 ? 2 : 1){ put(k); if (d.pageCount() < total) ok = k + 1; }
+    put(0); if (!ok){ hard++; continue; }
+    const step = was.filter(([, v]) => v - ok >= 100).map(([l]) => ({fmt: true, key: locKey(l), loc: l, line: -ok})); if (step.length) ops.push(Object.assign(step, {note: `줄 간격 -${ok}%p`, name: `${s + 1}~${n + 1}쪽`, why: `${n + 1}쪽에 남은 ${g[n].lines}줄 당김`}));
+  }
+  return {ops, hard};
+}
+const HEAD = /^\s*([□■○●◦◇◆▶▷❍ㅇ<《【\[]|[Ⅰ-Ⅻ]|\d{1,2}[.)]|[가-하][.)]|\(?\d{1,2}\)|[①-⑳])/;
+function tidyHeads(f){ // 쪽 끝에 제목 한 줄만 남으면 ‘다음 문단과 함께’를 켠다
+  const d = f.doc, ops = [], page = (p, last) => { const c = last ? p.at.findLast(Boolean) : p.at.find(Boolean); return c ? c.page : -1; }, body = f.list.filter(p => p.loc && !p.loc.path).sort((a, b) => a.loc.sec - b.loc.sec || a.loc.para - b.loc.para);
+  const first = new Map(); for (const p of f.list) if (p.loc){ const k = p.loc.sec + '|' + p.loc.para, g = page(p); if (g >= 0) first.set(k, Math.min(first.get(k) ?? 1e9, g)); }
+  for (const p of body){ const t = p.text.trim(), g = page(p, true); if (t.length > 40 || !HEAD.test(t) || lineStarts(d, p.loc).length > 1 || /[.다음함임]$/.test(t)) continue;
+    if (first.get(`${p.loc.sec}|${p.loc.para + 1}`) !== g + 1) continue; const total = d.pageCount(); if (paraProps(d, p.loc).keepWithNext) continue;
+    setPara(d, p.loc, {keepWithNext: true}); const now = layout(d).list.find(q => q.key === p.key), ok = now && page(now) === g + 1 && d.pageCount() <= total; setPara(d, p.loc, {keepWithNext: false});
+    if (ok) ops.push({fmt: true, key: p.key, loc: p.loc, keep: true, note: '다음 쪽으로', name: brief(t), why: `${g + 1}쪽 끝에 제목만 남음`}); }
+  return ops;
+}
+async function tidy(o){
+  const f = cur; if (f.locked) return say(`${f.locked}라 여기서 고칠 수 없습니다.`, true); say('문서를 정리하는 중입니다…'); await wait();
+  const n = f.steps.length, pages = f.pages.length, made = []; let hard = 0;
+  const add = (list, st) => { if (!list.length) return; const step = Object.assign([...list], {from: st.name, to: st.note, fmt: true, why: st.why}); for (const e of step) edit(f.doc, e); f.steps.push(step); made.push(step); };
+  const batch = go => { f.doc.beginBatch(); try { go(); } finally { f.doc.endBatch(); } Object.assign(f, layout(f.doc)); };
+  try {
+    if (o.tail){ const r = tidyTails(f, o.max, o.limit); hard += r.hard; batch(() => { for (const e of r.ops) add([e], e); }); }
+    if (o.page){ const r = tidyPages(f, o.line); hard += r.hard; batch(() => { for (const st of r.ops) add(st, st); }); }
+    if (o.head){ const r = tidyHeads(f); batch(() => { for (const e of r) add([e], e); }); }
+  } catch (e) { console.error(e); rebuild(f, f.steps.slice(0, n)); refresh(f); return say('문서를 정리하지 못했습니다. 원래대로 두었습니다.', true); }
+  sel = null; refresh(f); say(made.length ? `정리함: ${made.length}건${f.pages.length < pages ? ` · ${pages}쪽 → ${f.pages.length}쪽` : ''}${hard ? ` · 무리해서 줄여야 해 그대로 둔 곳 ${hard}` : ''}` : hard ? `정한 범위 안에서는 당길 수 없는 곳이 ${hard}곳 있어 그대로 두었습니다.` : '정리할 곳이 없습니다.');
+  if (made.length) tidyList(f);
+}
+function tidyList(f){ // 정리한 내용 보기·취소
+  const rows = f.steps.filter(s => s.fmt).map(s => el('div', {className: 'tidyRow'}, el('div', {}, el('b', {textContent: s.from}), el('div', {className: 'sub', textContent: `${s.why} · ${s.to}`})),
+    el('button', {textContent: '보기', onclick: () => { const p = f.list.find(p => p.key === s[0].key) || f.list.find(p => p.loc && p.loc.para >= s[0].loc.para && p.loc.sec === s[0].loc.sec), c = p?.at.findLast(Boolean); if (!c) return; const d = $('#view').children[c.page], v = $('#view'); v.scrollTop += d.getBoundingClientRect().top - v.getBoundingClientRect().top + c.y / f.pages[c.page].h * d.clientHeight - v.clientHeight / 2; }}),
+    el('button', {textContent: '취소', onclick: () => { rebuild(f, f.steps.filter(x => x !== s)); sel = null; refresh(f); if (f.steps.some(x => x.fmt)) tidyList(f); }})));
+  $('#detail').replaceChildren(el('div', {className: 'k', textContent: `문서 정리 ${rows.length}건`}), ...rows); $('#detail').scrollTop = 0;
+}
+function rebuild(f, steps){ f.doc.free(); f.doc = new RHWP.HwpDocument(f.bytes); f.steps = []; f.doc.beginBatch(); try { for (const s of steps){ for (const e of s) edit(f.doc, e); f.steps.push(s); } } finally { f.doc.endBatch(); } }
 function fix(h, to, all){
   const f = cur, same = all ? twins(h) : [h], step = same.map(x => plan(f, x, x.text === h.text ? to : swapStem(h, x, to))); if (f.locked) return say(`${f.locked}라 여기서 고칠 수 없습니다. 한글에서 고쳐 주세요.`, true); if (to === h.text) return say('고칠 말을 입력하세요.', true);
   if (step.some(x => !x)) return say('이 부분은 여기서 고칠 수 없습니다. 한글에서 고쳐 주세요.', true);
@@ -19790,6 +19905,7 @@ function wordAt(e){ // 표시가 없는 말도 눌러서 고칠 수 있다
     const h = {p, s, e: t, text: a.text.slice(s, t), kind: '직접 고치기', level: 'free', free: true, fix: '', why: '', key: a.key}; h.rects = rects(a, s, t); return pick(h); }
 }
 const textAt = (d, l) => { try { return fullText(d, l); } catch { return null; } };
+const texts = f => f.steps.flat().filter(e => !e.fmt);
 const newName = n => n.replace(/(_수정본(\d*))?(\.hwpx?)$/i, (_, a, k, x) => `_수정본${a ? +(k || 1) + 1 : ''}${x}`);
 async function saveDoc(){
   const f = cur, left = []; if (!f?.steps.length) return; say('수정본을 만드는 중입니다…'); await wait();
@@ -19804,13 +19920,14 @@ async function saveDoc(){
       out = await Saver[hwp ? 'hwp' : 'hwpx'](f.bytes, f.steps.flat().map(e => ({sec: e.loc.sec, para: e.loc.para, top: !e.loc.path, order: order[e.key], ...e, o: [...e.before].slice(0, e.o).join('').length}))); }
     test = readDoc(out); // 다시 열어 글자가 모두 맞는지 본다
     const a = new Map(f.list.map(p => [p.key, p.loc ? fullText(f.doc, p.loc) : p.text]));
-    if (hwp && Saver.changed(f.bytes, out) > new Set(f.steps.flat().map(e => e.key)).size) throw Error('고치지 않은 글이 달라짐');
+    if (hwp && Saver.changed(f.bytes, out) > new Set(texts(f).map(e => e.key)).size) throw Error('고치지 않은 글이 달라짐');
     const diff = f.list.filter(p => p.loc && a.get(p.key) !== textAt(test.doc, p.loc)), mine = new Set(f.steps.flat().map(e => e.key));
+    for (const e of f.steps.flat()) if (e.fmt){ const p = f.list.find(p => p.key === e.key) || {key: e.key, loc: e.loc, text: ''}, look = d => JSON.stringify(e.spacing ? charRuns(d, e.loc).map(r => r.sp) : [paraProps(d, e.loc).lineSpacing, paraProps(d, e.loc).keepWithNext]); if (!diff.includes(p) && look(f.doc) !== look(test.doc)) diff.push(p); }
     if (diff.length){ // 글상자 안처럼 저장되지 않는 자리는 빼고 나머지를 저장한다
       if (diff.some(p => !mine.has(p.key))) throw Error('고치지 않은 글이 달라짐: ' + diff.find(p => !mine.has(p.key)).text.slice(0, 20));
       drop(f, new Set(diff.map(p => p.key)), left); again = f.steps.length > 0; if (!again) throw Error('글상자 등 저장할 수 없는 자리: ' + left.join(', ')); continue; }
     const u = URL.createObjectURL(new Blob([out], {type: 'application/octet-stream'})), name = newName(f.name); el('a', {href: u, download: name}).click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
-    f.saved = f.steps.length; say(`저장함: ${name} (${f.steps.flat().length}곳 고침)` + (left.length ? ` · 저장하지 못한 곳: ${left.join(', ')} — 한글에서 고쳐 주세요.` : ''), left.length > 0);
+    f.saved = f.steps.length; const k = f.steps.filter(s => s.fmt).length; say(`저장함: ${name} (${[texts(f).length && texts(f).length + '곳 고침', k && k + '건 정리'].filter(Boolean).join(', ')})` + (left.length ? ` · 저장하지 못한 곳: ${left.join(', ')} — 한글에서 고쳐 주세요.` : ''), left.length > 0);
   } catch (e) { again = false; const bad = e.key && f.steps.flat().length > 1; if (bad){ drop(f, new Set([e.key]), left); again = f.steps.length > 0; if (again) continue; }
     console.error(e); say('수정본을 안전하게 만들지 못해 저장하지 않았습니다. 고친 내용을 한글에서 직접 반영해 주세요. (까닭: ' + (e.message || e) + ')', true); }
   finally { test?.doc.free(); test = null; } }
@@ -19818,7 +19935,7 @@ async function saveDoc(){
 }
 function drop(f, keys, left){ // 저장할 수 없는 문단의 고침을 뺀다
   const keep = [];
-  for (const s of f.steps){ const rest = s.filter(e => !keys.has(e.key)); if (rest.length < s.length) left.push(`${face(s.from)} → ${s.to || '(지움)'}`); if (rest.length) keep.push(Object.assign(rest, {from: s.from, to: s.to})); }
+  for (const s of f.steps){ const rest = s.filter(e => !keys.has(e.key)); if (rest.length < s.length) left.push(`${face(s.from)} → ${s.to || '(지움)'}`); if (rest.length) keep.push(Object.assign(rest, {fmt: s.fmt, why: s.why, from: s.from, to: s.to})); }
   rebuild(f, keep); Object.assign(f, layout(f.doc));
 }
 
@@ -19868,7 +19985,8 @@ function size(){ // 표시는 % 좌표라 쪽 크기만 바꾸면 된다
   v.scrollTop = at * v.scrollHeight;
 }
 function doneMarks(){ // 고친 자리: 뒤에 같은 문단을 더 고쳤으면 그만큼 옮긴다
-  const es = cur.steps.flat(); return es.map((e, i) => { let o = e.o; for (const x of es.slice(i + 1)) if (x.key === e.key && x.o < o) o += size1(x.text) - size1(x.old);
+  const es = cur.steps.flat(); return es.map((e, i) => { let o = e.o;
+    if (e.fmt){ const p = !e.line && cur.list.find(p => p.key === e.key), c = p && p.at.findLast(Boolean); return {tidy: true, rects: c ? rects(p, p.at.findIndex(x => x && x.page === c.page && Math.abs(x.y - c.y) < 3), p.at.length) : [], title: e.note}; } for (const x of es.slice(i + 1)) if (!x.fmt && x.key === e.key && x.o < o) o += size1(x.text) - size1(x.old);
     const p = cur.list.find(p => p.key === e.key), s = p ? p.at.findIndex(c => c && c.o === o) : -1; let q = s, t = s + Math.max(1, e.text.length); if (p) { while (q > 0 && /[가-힣\d]/.test(p.text[q - 1])) q--; while (t < p.text.length && /[가-힣\d]/.test(p.text[t])) t++; }
     return {rects: s < 0 ? [] : rects(p, q, t), title: `${e.old} → ${e.text}`}; }); }
 function drawHits(){
@@ -19878,8 +19996,8 @@ function drawHits(){
   for (const h of hs){ h.marks = h.rects.map(r => { const p = cur.pages[r.page], b = el('button', {className: 'hit' + (h.level === 'sure' ? '' : ' m'), title: h.text + (h.fix ? ' → ' + h.fix : ''), ariaLabel: `${h.kind}: ${h.text}`, onclick: () => pick(h)});
     Object.assign(b.style, {left: r.x / p.w * 100 + '%', top: (r.y - 1) / p.h * 100 + '%', width: Math.max(r.w, 6) / p.w * 100 + '%', height: (r.h + 4) / p.h * 100 + '%'}); pages[r.page].append(b); return b; }); }
   $('#list').replaceChildren(...hs.map(h => h.row = el('button', {className: h.level === 'sure' ? '' : 'm', onclick: () => pick(h)}, el('b', {textContent: face(h.text)}), h.fix ? ` → ${h.fix}` : '', el('div', {className: 'sub', textContent: `${h.rects[0].page + 1}쪽 · ${h.kind}`}))));
-  for (const m of doneMarks()) for (const r of m.rects){ const p = cur.pages[r.page], b = el('div', {className: 'hit ok', title: m.title}); Object.assign(b.style, {left: r.x / p.w * 100 + '%', top: (r.y - 1) / p.h * 100 + '%', width: Math.max(r.w, 6) / p.w * 100 + '%', height: (r.h + 4) / p.h * 100 + '%'}); pages[r.page].append(b); }
-  $('#undo').disabled = $('#save').disabled = !cur.steps.length; $('#save').textContent = cur.steps.length ? `수정본 저장 (${cur.steps.flat().length})` : '수정본 저장';
+  for (const m of doneMarks()) for (const r of m.rects){ const p = cur.pages[r.page], b = el('div', {className: 'hit ' + (m.tidy ? 'tidy' : 'ok'), title: m.title}); Object.assign(b.style, {left: r.x / p.w * 100 + '%', top: (r.y - 1) / p.h * 100 + '%', width: Math.max(r.w, 6) / p.w * 100 + '%', height: (r.h + 4) / p.h * 100 + '%'}); pages[r.page].append(b); }
+  $('#undo').disabled = $('#save').disabled = !cur.steps.length; $('#save').textContent = cur.steps.length ? `수정본 저장 (${texts(cur).length + cur.steps.filter(s => s.fmt).length})` : '수정본 저장';
   $('#bulk').disabled = !unknowns().length;
   $('#prev').disabled = $('#next').disabled = !hs.length;
   if (sel && hs.includes(sel)) pick(sel); else { sel = null; $('#detail').replaceChildren(el('span', {className: 'sub', textContent: hs.length ? '표시된 곳이나 아래 목록을 누르면 설명이 나옵니다.' : '표시할 내용이 없습니다.'})); }
@@ -19911,8 +20029,11 @@ function pick(h){
 function step(d){ const hs = shown(); if (hs.length) pick(hs[sel ? (hs.indexOf(sel) + d + hs.length) % hs.length : d > 0 ? 0 : hs.length - 1]); }
 
 $('#view').onclick = e => { if (!e.target.closest('button')) wordAt(e); };
-$('#undo').onclick = () => { const f = cur, n = f.steps.length; if (!n) return; const last = f.steps[n - 1]; rebuild(f, f.steps.slice(0, -1)); sel = null; refresh(f); say(`되돌림: ${last.to || '(지움)'} → ${face(last.from)}`); };
+$('#undo').onclick = () => { const f = cur, n = f.steps.length; if (!n) return; const last = f.steps[n - 1]; rebuild(f, f.steps.slice(0, -1)); sel = null; refresh(f); say(last.fmt ? `되돌림: ${last.from} (${last.to})` : `되돌림: ${last.to || '(지움)'} → ${face(last.from)}`); };
 $('#save').onclick = saveDoc;
+$('#tidy').onclick = () => cur ? $('#tidyBox').showModal() : say('먼저 파일을 여세요.', true);
+$('#tidyClose').onclick = () => $('#tidyBox').close();
+$('#tidyGo').onclick = () => { $('#tidyBox').close(); tidy({tail: $('#tTail').checked, max: +$('#tMax').value, limit: +$('#tLimit').value, page: $('#tPage').checked, line: +$('#tLine').value, head: $('#tHead').checked}); };
 window.onbeforeunload = e => { if (files.some(f => f.steps.length && f.saved !== f.steps.length)) e.preventDefault(); };
 $('#pick').onchange = e => { const l = [...e.target.files]; e.target.value = ''; openFiles(l); };
 document.ondragover = e => { e.preventDefault(); $('#view').classList.add('over'); };
