@@ -41,6 +41,8 @@ aside{background:#fff;border-left:1px solid var(--line);display:flex;flex-direct
 #list button.m{border-left-color:#e08a00}
 #list button.on{background:var(--soft)}
 #msg{font-size:14px}
+dialog{border:1px solid var(--line);border-radius:8px;padding:18px;width:min(440px,92vw)}
+textarea{width:100%;font:inherit;padding:8px;margin-bottom:10px;border:1px solid var(--line);border-radius:6px}
 [hidden]{display:none!important}
 @media(max-width:800px){body{grid-template:auto 1fr 42%/1fr}header{grid-column:1}aside{border-left:0;border-top:1px solid var(--line)}#detail{min-height:0}}
 </style>
@@ -56,11 +58,12 @@ aside{background:#fff;border-left:1px solid var(--line);display:flex;flex-direct
   <span class="gap"></span>
   <button id="prev" title="이전 (↑)" disabled>◀ 이전</button><button id="next" title="다음 (↓)" disabled>다음 ▶</button>
   <button id="out" aria-label="축소">−</button><button id="fit">너비 맞춤</button><button id="in" aria-label="확대">＋</button>
-  <button id="undo" hidden>숨긴 말 되돌리기</button>
+  <button id="terms">내 용어</button>
   <button id="full">전체 화면</button>
 </header>
 <div id="view" tabindex="0"><div id="empty">HWP·HWPX 파일을 여기로 끌어 놓거나<br>왼쪽 위 ‘파일 열기’를 누르세요.<br><br>파일은 이 PC 안에서만 검사하며, 원본은 바뀌지 않습니다.</div></div>
 <aside><div id="detail"><span class="sub">표시된 곳을 누르면 설명이 나옵니다.</span></div><div id="list"></div></aside>
+<dialog id="termBox"><b>내 용어</b><p class="sub">여기 적은 말은 맞는 말로 봅니다. 한 줄에 하나씩 적거나 여러 개를 붙여 넣으세요. 지우면 다시 검사합니다.</p><textarea id="termText" rows="14" aria-label="내 용어 목록"></textarea><div><button id="termSave">저장</button> <button id="termCancel">취소</button></div></dialog>
 <!--LIB-->
 <script>
 'use strict';
@@ -135,6 +138,7 @@ const shown = () => cur ? cur.hits.filter(h => $(h.level === 'sure' ? '#showSure
 function check(f){ f.hits = Checker.run(f.list.map(p => p.text), spell, ignored); for (const h of f.hits) h.rects = rects(f.list[h.p], h.s, h.e);
   f.hits = f.hits.filter(h => h.rects.length).sort((a, b) => a.rects[0].page - b.rects[0].page || a.rects[0].y - b.rects[0].y || a.rects[0].x - b.rects[0].x); }
 
+function keepTerms(){ try { localStorage.setItem('hwpTypoIgnore', JSON.stringify([...ignored])); } catch { } for (const f of files) check(f); }
 async function openFiles(list){
   if (!list.length) return;
   say('검사 중입니다…'); await wait();
@@ -171,7 +175,6 @@ function size(){ // 표시는 % 좌표라 쪽 크기만 바꾸면 된다
   v.scrollTop = at * v.scrollHeight;
 }
 function drawHits(){
-  $('#undo').hidden = !ignored.size;
   for (const b of document.querySelectorAll('.hit')) b.remove();
   const hs = shown(), pages = $('#view').children;
   $('#nSure').textContent = cur.hits.filter(h => h.level === 'sure').length; $('#nMaybe').textContent = cur.hits.filter(h => h.level !== 'sure').length;
@@ -186,15 +189,15 @@ function pick(h){
   sel = h; h.row.classList.add('on'); for (const b of h.marks) b.classList.add('on');
   h.row.scrollIntoView({block: 'nearest'}); const a = h.marks[0].getBoundingClientRect(), v = $('#view').getBoundingClientRect();
   if (a.top < v.top + 40 || a.bottom > v.bottom - 40 || a.left < v.left || a.right > v.right) h.marks[0].scrollIntoView({block: 'center', inline: 'nearest'});
-  const text = cur.list[h.p].text, same = cur.hits.filter(x => x.text === h.text).length;
+  const text = cur.list[h.p].text, term = /사전|비슷|의심/.test(h.kind) ? Checker.stem(h.text) : h.text;
   const box = el('div', {className: 'sub', textContent: h.fix === null ? '비슷한 말 찾는 중…' : ''});
   $('#detail').replaceChildren(el('b', {className: h.level === 'sure' ? 'sure' : 'maybe', textContent: `${h.level === 'sure' ? '오기' : '확인 필요'} · ${h.kind}`}), el('div', {className: 'w', textContent: h.text}),
     h.fix ? el('div', {className: 'f', textContent: '→ ' + h.fix}) : box, el('div', {textContent: h.why}),
     el('div', {className: 'sub', style: 'margin:6px 0'}, '문장: …' + text.slice(Math.max(0, h.s - 20), h.s), el('mark', {textContent: h.text}), text.slice(h.e, h.e + 20) + '…'),
-    el('button', {textContent: `맞는 말입니다 — 표시 안 함${same > 1 ? ` (${same}곳)` : ''}`, onclick(){
-      const hs = shown(), i = hs.indexOf(h), next = hs.slice(i + 1).find(x => x.text !== h.text);
-      ignored.add(h.text); try { localStorage.setItem('hwpTypoIgnore', JSON.stringify([...ignored])); } catch { }
-      for (const f of files) f.hits = f.hits.filter(x => x.text !== h.text);
+    el('button', {textContent: `‘${term}’ 맞는 말 — 표시 안 함`, onclick(){
+      const hs = shown(), after = hs.slice(hs.indexOf(h) + 1);
+      ignored.add(term); keepTerms();
+      const left = shown(), next = after.map(x => left.find(y => y.p === x.p && y.s === x.s)).find(Boolean);
       sel = next || null; drawHits(); $('#view').focus({preventScroll: true}); }}));
   if (h.fix === null) setTimeout(() => { h.near ??= suggest(h.text); if (sel === h) box.textContent = h.near.length ? '비슷한 말: ' + h.near.join(', ') : ''; }, 20);
 }
@@ -204,11 +207,13 @@ $('#pick').onchange = e => { const l = [...e.target.files]; e.target.value = '';
 document.ondragover = e => { e.preventDefault(); $('#view').classList.add('over'); };
 document.ondragleave = e => { if (!e.relatedTarget) $('#view').classList.remove('over'); };
 document.ondrop = e => { e.preventDefault(); $('#view').classList.remove('over'); openFiles([...e.dataTransfer.files]); };
-$('#undo').onclick = () => { ignored.clear(); try { localStorage.removeItem('hwpTypoIgnore'); } catch { } for (const f of files) check(f); sel = null; drawHits(); };
+$('#terms').onclick = () => { $('#termText').value = [...ignored].join('\n'); $('#termBox').showModal(); };
+$('#termSave').onclick = () => { ignored = new Set($('#termText').value.split(/[\s,]+/).filter(Boolean)); keepTerms(); sel = null; $('#termBox').close(); if (cur) drawHits(); };
+$('#termCancel').onclick = () => $('#termBox').close();
 $('#docs').onchange = e => show(files[e.target.value]);
 $('#showSure').onchange = $('#showMaybe').onchange = () => cur && drawHits();
 $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
-document.onkeydown = e => { if (/^(SELECT|INPUT)$/.test(e.target.tagName)) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ if (!cur) return; e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); } };
+document.onkeydown = e => { if (/^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName)) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ if (!cur) return; e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); } };
 $('#in').onclick = () => { if (cur){ zoom = Math.min(4, scale() * 1.2); size(); } }; $('#out').onclick = () => { if (cur){ zoom = Math.max(.3, scale() / 1.2); size(); } };
 $('#fit').onclick = () => { zoom = 0; size(); }; window.onresize = () => { if (!zoom) size(); };
 $('#full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();

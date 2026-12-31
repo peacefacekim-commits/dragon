@@ -48,7 +48,11 @@ const MAYBE = [
 const VOCAB = new Set(('상군 보국 공상 공상군경 전상군경 순직군경 전몰군경 상이군경 무공 무공수훈자 보국수훈자 참전 유공자 국가유공자 독립유공자 참전유공자 특수임무유공자 보훈보상대상자 제대군인 고엽제 고엽제환자 후유의증 후유증 ' +
   '보훈 보훈부 보훈청 지방보훈청 보훈지청 지청 보훈관서 보훈병원 보훈회관 보훈단체 보훈급여금 보훈심사위원회 자력철 여입 과오급 미환수 장제 장제비 장제보조비 선순위 후순위 선순위유족 유족 수권자 서훈 훈장 포장 표창 기장 상훈 상훈법 훈격 예우 예우법 현충 현충원 현충일 호국원 호국영령 순국선열 애국지사 ' +
   '안장 이장 봉안 묘비 근조기 영구용 유골함 비해당 요건심사 신체검사 재심신체검사 상이등급 등급기준미달 검진의뢰 대부 대부금 취업지원 교육지원 의료지원 위탁병원 생활조정수당 간호수당 영예수당 명예수당 무공영예수당 참전명예수당 사망일시금 생계지원금 이동보훈 ' +
-  '메모보고 온나라 붙임 별첨 비고 금주 차주 전월 익월 누계 소계 총계 증감 진도율 진행률 집행률 발급률 회신 송부 이첩 시행 시행일 기안 결재 전결 대결 합의 협조 품의 지출결의 예산과목 세목 비목 산출내역 추진내용 추진사항 실시사항 예정사항 조치사항 유의사항 후속조치 광역단체 기초단체 지방정부 국민신문고 정보공개 행정심판 누리집 재택당직 엑셀 연번 천원 백만원 억원 년간 개월간').split(' '));
+  '호우 호우경보 호우주의보 태풍경보 태풍주의보 대설경보 대설주의보 강풍경보 강풍주의보 한파경보 한파주의보 폭염경보 폭염주의보 재난문자 메모보고 온나라 붙임 별첨 비고 금주 차주 전월 익월 누계 소계 총계 증감 진도율 진행률 집행률 발급률 회신 송부 이첩 시행 시행일 기안 결재 전결 대결 합의 협조 품의 지출결의 예산과목 세목 비목 산출내역 추진내용 추진사항 실시사항 예정사항 조치사항 유의사항 후속조치 광역단체 기초단체 지방정부 국민신문고 정보공개 행정심판 누리집 재택당직 엑셀 연번 천원 백만원 억원 년간 개월간').split(' '));
+/* ── 의학용어: medical.txt(오타 추천에도 씀), medical_more.txt(통과용) ── */
+const TERMS = globalThis.CheckerTerms || {main: '', more: ''}, words_ = t => t.split('\n').filter(l => l[0] !== '#').join(' ').split(/\s+/).filter(Boolean);
+for (const w of words_(TERMS.main)) VOCAB.add(w);
+const MORE = new Set(words_(TERMS.more));
 /* ── 행정 문서에서 흔한 두 글자 말: 이 말과 자모 하나만 다른 드문 말은 의심한다 ── */
 const COMMON = new Set(('가능 가입 가족 감면 감사 강화 개선 개인 개정 개최 거주 건강 검사 검토 결과 결산 결재 결정 결제 경과 경우 계속 계약 계좌 계획 고객 고시 공개 공고 공공 공무 공문 공사 공유 공적 과제 관계 관내 관련 관리 관할 교부 교육 구분 구성 구축 국가 국립 국민 권고 권리 규정 규칙 근거 근로 근무 금액 기간 기관 기념 기록 기본 기준 기타 기한 ' +
   '납부 내부 내역 내용 노인 누계 단계 단체 담당 당직 대상 대장 대책 대표 도입 독립 동의 등급 등록 등본 마감 매월 면제 명단 명예 모집 목록 목적 묘지 문서 문의 물품 미납 민원 반납 반영 발굴 발급 발생 발송 발표 방문 방법 방안 방침 배부 배우 배정 배치 법령 법률 변경 변동 별도 병원 보건 보고 보관 보상 보완 보조 보증 보험 보호 복지 본인 부과 부담 부서 부양 분기 분류 비용 비율 ' +
@@ -60,12 +64,13 @@ const RARE = '가늘가속가옥가용가인가죽가축가혹각성간사간장
 const inList = (list, w) => { for (let i = 0; i < list.length; i += 2) if (list[i] === w[0] && list[i + 1] === w[1]) return true; return false; };
 const PRE = /^[미비불재총전각본타고신구현매제]$/;
 const JOSA = '(은|는|이|가|을|를|의|에|과|와|로|으로|도|만|에서|에게|까지|부터|이며|입니다|임|별로|별)?';
-const SUF = new RegExp('^(팀|과|율|률|증|금|철|별|중|비|용|자|인|법|제|건|액|국|부|처|청|관|서|실|장|식|군|원|권|료|일|상|적|화|형|급|계|표|소|님|측|간|분|전|후|내|외|등|당|차|회|기|록|책|단|반|대|처|성|력|물|품|지|안|값|명|망|줄)' + JOSA + '$');
+const SUF = new RegExp('^(팀|과|율|률|증|금|철|별|중|비|용|자|인|법|제|건|액|국|부|처|청|관|서|실|장|식|군|원|권|료|일|상|적|화|형|급|계|표|소|님|측|간|분|전|후|내|외|등|당|차|회|기|록|책|단|반|대|처|성|력|물|품|지|안|값|명|망|줄|하|술)' + JOSA + '$');
 
-function run(paras, spell, ignored = new Set()){
+function run(paras, spell, mine = new Set()){
+  const inVocab = w => VOCAB.has(w) || MORE.has(w) || mine.has(w), targets = [...VOCAB, ...mine];
   const out = [], cache = new Map();
-  const known = w => { let v = cache.get(w); if (v === undefined) cache.set(w, v = VOCAB.has(w) || spell(w)); return v; };
-  const vocabJosa = w => { const m = w.match(/^(.+?)(은|는|이|가|을|를|의|에|과|와|로|으로|도|만|에서|에게|까지|부터|이며|입니다|임|별)$/); return !!m && VOCAB.has(m[1]) && josaOk(m[1], m[2]); };
+  const known = w => { let v = cache.get(w); if (v === undefined) cache.set(w, v = inVocab(w) || spell(w)); return v; };
+  const vocabJosa = w => { const m = w.match(/^(.+?)(은|는|이|가|을|를|의|에|과|와|로|으로|도|만|에서|에게|까지|부터|이며|입니다|임|별)$/); return !!m && inVocab(m[1]) && josaOk(m[1], m[2]); };
   const memo = new Map();
   function accept(w){ // 복합명사는 아는 말로 쪼개지는지 본다
     if (memo.has(w)) return memo.get(w);
@@ -80,7 +85,7 @@ function run(paras, spell, ignored = new Set()){
     memo.set(w, ok); return ok;
   }
   const add = (p, s, e, level, kind, fix, why) => {
-    if (e <= s || ignored.has(paras[p].slice(s, e))) return;
+    if (e <= s || mine.has(paras[p].slice(s, e))) return;
     const hit = out.find(o => o.p === p && s < o.e && e > o.s);
     if (hit) return;
     out.push({p, s, e, level, kind, text: paras[p].slice(s, e), fix, why});
@@ -140,6 +145,15 @@ function run(paras, spell, ignored = new Set()){
     for (const m of t.matchAll(/(?<![가-힣])(및|또는|등)\s+\1(?![가-힣])/g)) add(p, m.index, m.index + m[0].length, 'sure', '중복', m[1], '같은 말이 거듭 나옵니다.');
   }
 
+  // 아는 말로 풀리지 않는 말 속에서, 긴 용어와 글자 하나만 다른 부분을 찾는다 (크레아닌 → 크레아티닌)
+  function partOf(w){
+    let best = null;
+    for (const v of targets) if (v.length >= 4 && v.length <= w.length + 1 && (!best || v.length > best[1].length)) for (let n = v.length - 1; n <= v.length + 1; n++) for (let i = 0; i + n <= w.length; i++){
+      const a = w.slice(i, i + n); if (a[0] !== v[0] && !oneJamo(a[0], v[0])) continue;
+      if (n === v.length ? [...a].filter((c, k) => c !== v[k]).length === 1 : oneSyllable(a, v)){ const fix = w.slice(0, i) + v + w.slice(i + n); if (accept(fix)) best = [fix, v]; }
+    }
+    return best;
+  }
   // 복합어의 두 글자 조각 하나가 흔한 말이 아니고, 바꾸면 흔한 말이 되는지 본다
   function doubt(w){
     if (w.length < 4) return null;
@@ -150,7 +164,7 @@ function run(paras, spell, ignored = new Set()){
     })(0, []);
     if (PRE.test(w[0]) && COMMON.has(w.slice(1, 3)) && accept(w.slice(1))) return null; // 미지원 = 미+지원
     const base = b => { const m = b.match(new RegExp('^(..)' + JOSA + '$')); return m ? m[1] : b; };
-    const fine = ([, b, suf]) => suf || COMMON.has(base(b)) || VOCAB.has(b) || inList(USUAL, base(b)) || base(b).length > 2;
+    const fine = ([, b, suf]) => suf || COMMON.has(base(b)) || inVocab(b) || inVocab(base(b)) || inList(USUAL, base(b)) || base(b).length > 2;
     if (!cut.length || cut.some(c => c.every(fine))) return null;
     for (const c of cut){
       const odd = c.filter(x => !fine(x)); if (odd.length !== 1 || !c.some(x => x !== odd[0] && !x[2] && fine(x))) continue;
@@ -162,7 +176,7 @@ function run(paras, spell, ignored = new Set()){
   function slipOf(w){
     if (w.length < 3) return null;
     for (let n = w.length; n >= 3 && n >= w.length - 2; n--){ const stem = w.slice(0, n), rest = w.slice(n); if (rest && !new RegExp('^' + JOSA + '$').test(rest)) continue;
-      for (const v of VOCAB) if (v.length === n && oneJamo(stem, v)) return [v + rest, 0]; }
+      for (const v of targets) if (v.length === n && oneJamo(stem, v)) return [v + rest, 0]; }
     const c = [...freq].find(([c, n]) => n >= 3 && n > freq.get(w) * 2 && c.length === w.length && c[c.length - 1] === w[w.length - 1] && oneJamo(w, c));
     return c || null;
   }
@@ -171,16 +185,18 @@ function run(paras, spell, ignored = new Set()){
   for (const [p, i, w] of words){
     const t = paras[p];
     if (w.length < 2 || /\d\s?$/.test(t.slice(0, i)) && w.length <= 3) continue; // 단위(건, 천원 등)
-    if (vocabJosa(w) || VOCAB.has(w)) continue;
+    if (vocabJosa(w) || inVocab(w)) continue;
     const flag = d => add(p, i, i + w.length, 'maybe', '의심', d[1].join(' / '), `‘${d[0]}’은(는) 있는 말이지만 이런 문서에는 드뭅니다. ${d[2].map(x => `‘${x}’`).join(' 또는 ')}을(를) 잘못 쓴 것인지 확인하세요.`);
+    const slip = slipOf(w); // 우연히 아는 말로 풀려도, 용어나 문서 속 잦은 말과 자모 하나만 다르면 알린다
+    if (slip && (!known(w) || w.length >= 4 && !slip[1])){
+      const more = accept(w) ? null : partOf(w), fixes = [...new Set([slip[0], more?.[0]].filter(Boolean))];
+      add(p, i, i + w.length, 'maybe', '비슷한 말', fixes.join(' / '), slip[1] ? `이 문서에는 ‘${slip[0]}’(으)로 ${slip[1]}번 쓰였습니다.` : `${fixes.map(x => `‘${x}’`).join(' 또는 ')}을(를) 잘못 쓴 것인지 확인하세요.`); continue; }
     if (known(w)){ // 띄어 쓴 ‘전산 발굽’처럼 홀로 쓰인 드문 말
       const m = w.match(new RegExp('^(..)' + JOSA + '$')), b = m && m[1];
       if (b && (!m[2] || josaOk(b, m[2])) && spell(b) && spell(b + '을') !== spell(b + '를') && !COMMON.has(b) && !VOCAB.has(b) && !COMMON.has(w) && !inList(USUAL, b) && !inList(RARE, b) && freq.get(w) < 3){
         const to = [...COMMON].filter(x => oneJamo(b, x)); if (to.length) flag([b, to.map(x => x + w.slice(2)), to]); }
       continue;
     }
-    const slip = slipOf(w); // 우연히 아는 말로 쪼개져도, 용어나 문서 속 잦은 말과 자모 하나만 다르면 알린다
-    if (slip){ add(p, i, i + w.length, 'maybe', '비슷한 말', slip[0], slip[1] ? `이 문서에는 ‘${slip[0]}’(으)로 ${slip[1]}번 쓰였습니다.` : `‘${slip[0]}’을(를) 잘못 쓴 것인지 확인하세요.`); continue; }
     if (accept(w)){
       const d = doubt(w); // 발굽 → 발급처럼 실제 낱말이지만 문맥상 의심스러운 것
 if (d) flag(d);
@@ -188,11 +204,17 @@ if (d) flag(d);
     }
     const j = w.match(/^(.+)(은|는|이|가|을|를|과|와|로|으로)$/), swap = {은: '는', 는: '은', 이: '가', 가: '이', 을: '를', 를: '을', 과: '와', 와: '과', 로: '으로', 으로: '로'};
     if (j && j[1].length >= 2 && !josaOk(j[1], j[2]) && accept(j[1]) && accept(j[1] + swap[j[2]])){ add(p, i, i + w.length, 'sure', '조사', j[1] + swap[j[2]], `‘${j[1]}’ 뒤에는 조사 ‘${swap[j[2]]}’ 꼴이 맞습니다.`); continue; }
+    const part = partOf(w); if (part){ add(p, i, i + w.length, 'maybe', '비슷한 말', part[0], `‘${part[1]}’을(를) 잘못 쓴 것인지 확인하세요.`); continue; }
     const near = common.find(([c, n]) => n > freq.get(w) && c.length === w.length && accept(c) && [...c].filter((x, k) => x !== w[k]).length === 1);
     add(p, i, i + w.length, 'maybe', '사전에 없음', near ? near[0] : null, near ? `이 문서에는 ‘${near[0]}’(으)로 ${near[1]}번 쓰였습니다.` : '사전에 없는 말입니다. 이름이나 고유한 용어면 넘어가세요.');
   }
   return out.sort((a, b) => a.p - b.p || a.s - b.s);
 }
+function oneSyllable(a, b){ // 한 글자가 빠지거나 더 들어감
+  const [s, l] = a.length < b.length ? [a, b] : [b, a]; let i = 0; while (i < s.length && s[i] === l[i]) i++; return s.slice(i) === l.slice(i + 1);
+}
+// ‘크레아티닌이’처럼 조사가 붙은 말에서 용어만 떼어 낸다
+function stem(w){ const m = w.match(/^(.{3,}?)(은|는|이|가|을|를|의|에|과|와|로|으로|도|에서|까지|부터)$/); return m && josaOk(m[1], m[2]) ? m[1] : w; }
 function oneJamo(a, b){
   let diff = 0;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]){ const x = a.charCodeAt(i) - 0xAC00, y = b.charCodeAt(i) - 0xAC00;
@@ -209,6 +231,6 @@ function nearest(word, list){
   const nfd = s => [...s.normalize('NFD')], dist = (a, b) => { let r = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++){ let q = [i]; for (let k = 1; k <= b.length; k++) q[k] = Math.min(q[k - 1] + 1, r[k] + 1, r[k - 1] + (a[i - 1] !== b[k - 1])); r = q; } return r[b.length]; };
   return list.map(x => x.normalize('NFC')).map(x => [x, dist(nfd(word), nfd(x))]).filter(([x, n]) => n > 0 && n <= 2).sort((a, b) => a[1] - b[1]).slice(0, 3).map(x => x[0]);
 }
-return {run, nearest};
+return {run, nearest, stem};
 })();
 if (typeof module !== 'undefined') module.exports = Checker;

@@ -15,5 +15,5 @@ if (/^export |^import |import\.meta/m.test(r + h)) throw Error('라이브러리 
 const data = (id, f) => `<script type="text/plain" id="${id}">${zlib.gzipSync(fs.readFileSync(f), {level: 9}).toString('base64')}</script>`;
 const lic = [rhwp + '/LICENSE', rhwp + '/notices/THIRD_PARTY_LICENSES.md', hun + '/COPYING.MPL', dic + '/license'].map(text).join('\n\n----\n\n').replace(/</g, '&lt;');
 const add = [`<script type="text/plain" id="licenses">${lic}</script>`, `<script>const RHWP = (() => {\n${r}\n})();</script>`, `<script>const HunspellModule = (() => {\n${h}\n})();</script>`,
-  data('rhwpWasm', rhwp + '/rhwp_bg.wasm'), data('hunWasm', hun + '/wasm/hunspell.wasm'), data('koAff', dic + '/index.aff'), data('koDic', dic + '/index.dic'), `<script>${inline(text(here('check.js')))}</script>`].join('\n');
+  data('rhwpWasm', rhwp + '/rhwp_bg.wasm'), data('hunWasm', hun + '/wasm/hunspell.wasm'), data('koAff', dic + '/index.aff'), data('koDic', dic + '/index.dic'), `<script>globalThis.CheckerTerms = ${JSON.stringify({main: text(here('medical.txt')), more: text(here('medical_more.txt'))})};</script>`, `<script>${inline(text(here('check.js')))}</script>`].join('\n');
 fs.writeFileSync(here('../한글오기검사.html'), text(here('index.src.html')).replace('<!--LIB-->', () => add));
