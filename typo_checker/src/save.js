@@ -45,10 +45,69 @@ function writeCfb({dir, list}){
   for (let i = 0; i < 109; i++) w.setUint32(76 + i * 4, fatAt[i] ?? FREE, true);
   return join([h, ...body, bytes(fat), bytes(dif)]);
 }
-function hwp(original, edited){ // edited: 고친 뒤 엔진이 내보낸 HWP
-  const a = readCfb(original), b = new Map(readCfb(edited).list.filter(e => e.type === 2).map(e => [e.path, e.data]));
-  for (const e of a.list) if (e.type === 2 && /^(DocInfo$|PrvText$|BodyText\/)/.test(e.path)){ if (!b.has(e.path)) throw Error('본문 ' + e.path + '이(가) 없습니다.'); e.data = b.get(e.path); }
-  return writeCfb(a);
+const bodyOf = (list, e) => list.find(x => x.path === 'FileHeader').data[36] & 1 ? inflate(e.data) : e.data;
+function records(b){ // 본문 기록 → [{tag, level, data}]
+  const v = new DataView(b.buffer, b.byteOffset, b.length), out = [];
+  for (let p = 0; p + 4 <= b.length;){ const h = v.getUint32(p, true); let n = h >>> 20; p += 4; if (n === 4095){ n = v.getUint32(p, true); p += 4; } out.push({tag: h & 1023, level: h >>> 10 & 1023, data: b.subarray(p, p + n)}); p += n; }
+  return out;
+}
+function unrecords(list){ return join(list.flatMap(r => { const n = r.data.length, h = new Uint8Array(n < 4095 ? 4 : 8), w = new DataView(h.buffer); w.setUint32(0, (r.tag | r.level << 10 | Math.min(n, 4095) << 20) >>> 0, true); if (n >= 4095) w.setUint32(4, n, true); return [h, r.data]; })); }
+const units = d => Array.from({length: d.length >> 1}, (_, i) => d[i * 2] | d[i * 2 + 1] << 8), LONG = /^([1-9]|1[1246789]|15|2[0-3])$/;
+function glyphs(d){ const u = units(d), out = []; for (let i = 0; i < u.length;){ const c = u[i]; if (c < 32 && LONG.test(c)){ if (c === 9) out.push([' ', -1]); i += 8; } else { if (c >= 32) out.push([String.fromCharCode(c), i]); else if (c !== 13) out.push([c === 24 ? '-' : ' ', -1]); i++; } } return out; } // [글자, 자리]. 자리 -1은 고칠 수 없는 기호
+function patchPara(rs, h, e){ // h: 문단 머리 기록의 번호
+  const part = t => { for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70 && rs[k].level === rs[h].level + 1; k++) if (rs[k].tag === t) return k; return -1; };
+  const ti = part(67), cs = glyphs(rs[ti].data), i = locate(cs.map(c => c[0]).join(''), e), cut = cs.slice(i, i + e.old.length);
+  if (i < 0 || !cut.length || cut.some((c, k) => c[1] < 0 || c[1] !== cut[0][1] + k)) throw Object.assign(Error('고칠 글자를 찾지 못했습니다.'), {key: e.key});
+  const at = cut[0][1], n = e.old.length, m = e.text.length, u = units(rs[ti].data); u.splice(at, n, ...Array.from(e.text, c => c).join('').split('').map(c => c.charCodeAt(0)));
+  const td = new Uint8Array(u.length * 2); u.forEach((c, k) => { td[k * 2] = c & 255; td[k * 2 + 1] = c >> 8; }); rs[ti] = {...rs[ti], data: td};
+  const move = p => p <= at ? p : p >= at + n ? p + m - n : at + m, head = rs[h].data.slice(), w = new DataView(head.buffer); w.setUint32(0, ((w.getUint32(0, true) & 0x80000000) | u.length) >>> 0, true);
+  const table = (k, size, fix) => { const d = rs[k].data.slice(), v = new DataView(d.buffer), rows = []; for (let p = 0; p + size <= d.length; p += size){ fix(v, p); rows.push(d.subarray(p, p + size)); } return rows; }, pos = r => new DataView(r.buffer, r.byteOffset).getUint32(0, true);
+  const c = part(68); if (c > 0){ const rows = table(c, 8, (v, p) => v.setUint32(p, move(v.getUint32(p, true)), true)).filter((r, k, l) => !l[k + 1] || pos(l[k + 1]) !== pos(r)); rs[c] = {...rs[c], data: join(rows)}; w.setUint16(12, rows.length, true); } // 글자 모양 자리
+  const g = part(70); if (g > 0) rs[g] = {...rs[g], data: join(table(g, 12, (v, p) => { v.setUint32(p, move(v.getUint32(p, true)), true); v.setUint32(p + 4, move(v.getUint32(p + 4, true)), true); }))};
+  w.setUint16(16, 0, true); rs[h] = {...rs[h], data: head};
+  const l = part(69); if (l > 0) rs.splice(l, 1); // 줄 위치는 한글이 열 때 다시 잡는다
+  if (u.length === 1) rs.splice(part(67), 1);
+}
+async function hwp(original, edits){ // 고친 문단의 기록만 바꾼다. edits는 hwpx()와 같다
+  const file = readCfb(original), secs = new Map(), found = new Map();
+  for (const e of edits){
+    if (!secs.has(e.sec)){ const f = file.list.find(x => x.path === 'BodyText/Section' + e.sec); if (!f) throw Error('본문을 찾지 못했습니다.'); secs.set(e.sec, {f, rs: records(bodyOf(file.list, f))}); }
+    if (found.has(e.key)) continue;
+    const {rs} = secs.get(e.sec); let a = -1; for (let n = -1, k = 0; k < rs.length; k++) if (rs[k].tag === 66 && rs[k].level === 0 && ++n === e.para){ a = k; break; }
+    const same = []; for (let k = a; a >= 0 && k < rs.length && (k === a || rs[k].level > 0); k++) if (rs[k].tag === 66){ const t = rs[k + 1]; if (t?.tag === 67 && bare(glyphs(t.data).map(c => c[0]).join('')) === bare(e.before)) same.push(rs[k]); if (e.top) break; }
+    const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); p.mark = e.key; found.set(e.key, p);
+  }
+  for (const e of edits){ const {rs} = secs.get(e.sec); patchPara(rs, rs.findIndex(r => r.mark === e.key), e); }
+  const packed = file.list.find(x => x.path === 'FileHeader').data[36] & 1;
+  for (const {f, rs} of secs.values()){ const b = unrecords(rs); f.data = packed ? await pipe(b, new CompressionStream('deflate-raw')) : b; }
+  return writeCfb(file);
+}
+
+function inflate(u){ // 압축 풀기. 브라우저 기능은 뒤에 여분 바이트가 붙은 한글 파일을 거부해서 직접 푼다
+  const LB = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258], LX = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+  const DB = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577], DX = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+  let p = 0, bit = 0, out = new Uint8Array(u.length * 5 + 1024), n = 0;
+  const bits = k => { let v = 0; for (let i = 0; i < k; i++){ if (p >= u.length) throw Error('압축이 깨졌습니다.'); v |= (u[p] >> bit & 1) << i; if (++bit === 8){ bit = 0; p++; } } return v; };
+  const room = k => { if (n + k > out.length){ const b = new Uint8Array(Math.max(out.length * 2, n + k)); b.set(out); out = b; } };
+  const tree = ls => { const c = new Uint16Array(16), at = new Uint16Array(17), sym = []; for (const l of ls) c[l]++; c[0] = 0; for (let i = 1; i < 16; i++) at[i + 1] = at[i] + c[i]; ls.forEach((l, i) => { if (l) sym[at[l]++] = i; }); return {c, sym}; };
+  const read = t => { let code = 0, first = 0, i = 0; for (let l = 1; l < 16; l++){ code |= bits(1); const k = t.c[l]; if (code - k < first) return t.sym[i + code - first]; i += k; first = first + k << 1; code <<= 1; } throw Error('압축이 깨졌습니다.'); };
+  for (let last = 0; !last;){ last = bits(1); const type = bits(2); let L, D;
+    if (type === 0){ if (bit){ bit = 0; p++; } const k = u[p] | u[p + 1] << 8; p += 4; room(k); out.set(u.subarray(p, p + k), n); n += k; p += k; continue; }
+    if (type === 1){ L = tree(Array.from({length: 288}, (_, i) => i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)); D = tree(Array(30).fill(5)); }
+    else if (type === 2){ const a = bits(5) + 257, b = bits(5) + 1, k = bits(4) + 4, o = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15], cl = Array(19).fill(0); for (let i = 0; i < k; i++) cl[o[i]] = bits(3);
+      const t = tree(cl), ls = []; while (ls.length < a + b){ const x = read(t); if (x < 16) ls.push(x); else { const v = x === 16 ? ls[ls.length - 1] : 0; for (let r = x === 16 ? 3 + bits(2) : x === 17 ? 3 + bits(3) : 11 + bits(7); r--;) ls.push(v); } } L = tree(ls.slice(0, a)); D = tree(ls.slice(a, a + b)); }
+    else throw Error('압축이 깨졌습니다.');
+    for (;;){ const x = read(L); if (x === 256) break; if (x < 256){ room(1); out[n++] = x; continue; } const k = LB[x - 257] + bits(LX[x - 257]), y = read(D), d = DB[y] + bits(DX[y]); room(k); for (let i = 0; i < k; i++, n++) out[n] = out[n - d]; } }
+  return out.subarray(0, n);
+}
+function hwpTexts(u){ // 본문(머리말·각주·글상자 포함)의 글 기록을 모두 센다
+  const {list} = readCfb(u), count = new Map();
+  for (const e of list) if (e.type === 2 && e.path.startsWith('BodyText/')) for (const r of records(bodyOf(list, e))) if (r.tag === 67){ let k = ''; for (const c of units(r.data)) k += String.fromCharCode(c); count.set(k, (count.get(k) || 0) + 1); }
+  return count;
+}
+function changed(a, b){ // 달라진 글 기록 수
+  const x = hwpTexts(a), y = hwpTexts(b); let gone = 0, born = 0;
+  for (const [k, n] of x) gone += Math.max(0, n - (y.get(k) || 0)); for (const [k, n] of y) born += Math.max(0, n - (x.get(k) || 0)); return Math.max(gone, born);
 }
 
 /* ── HWPX(ZIP 묶음): 해당 문단의 글자만 바꾼다 ── */
@@ -78,6 +137,7 @@ function chars(p){ // 문단 자신의 글자 → [글자, 글자 마디, 위치
   const out = []; const walk = n => { for (const c of n.childNodes) if (c.nodeType === 3) for (let i = 0; i < c.data.length; i++) out.push([c.data[i], c, i]); else if (c.nodeType === 1) /^(tab|lineBreak|nbSpace|fwSpace)$/.test(c.localName) ? out.push([' ', null, 0]) : walk(c); };
   for (const r of kids(p, 'run')) for (const t of kids(r, 't')) walk(t); return out; }
 const nth = (text, w, at) => { let n = 0; for (let i = text.indexOf(w); i >= 0 && i < at; i = text.indexOf(w, i + 1)) n++; return n; };
+function locate(text, e){ let i = -1; for (let n = nth(e.before, e.old, e.o); n >= 0; n--){ i = text.indexOf(e.old, i + 1); if (i < 0) break; } return i; }
 async function hwpx(original, edits){ // edits: [{sec, para, order, before, o, old, text}] 고친 순서대로
   const zip = readZip(original), docs = new Map(), found = new Map();
   for (const e of edits){
@@ -85,17 +145,17 @@ async function hwpx(original, edits){ // edits: [{sec, para, order, before, o, o
       const s = new TextDecoder().decode(await unzip(f)), dom = new DOMParser().parseFromString(s, 'application/xml'); if (dom.getElementsByTagName('parsererror').length) throw Error('본문을 읽지 못했습니다.');
       docs.set(e.sec, {f, dom, decl: (s.match(/^\uFEFF?<\?xml[^>]*\?>/) || [''])[0]}); }
     if (!found.has(e.key)){ const top = kids(docs.get(e.sec).dom.documentElement, 'p')[e.para], same = !top ? [] : [top, ...[...top.getElementsByTagName('*')].filter(x => x.localName === 'p')].filter(x => bare(chars(x).map(c => c[0]).join('')) === bare(e.before));
-      const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Error('고칠 문단을 찾지 못했습니다.'); found.set(e.key, p); }
+      const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); found.set(e.key, p); }
   }
   for (const e of edits){ // 자리를 모두 정한 뒤에 고친다. 같은 글이 든 칸의 순서가 밀리지 않게
-    const p = found.get(e.key), cs = chars(p), text = cs.map(c => c[0]).join(''); let i = -1; for (let n = nth(e.before, e.old, e.o); n >= 0; n--){ i = text.indexOf(e.old, i + 1); if (i < 0) break; }
-    const cut = i < 0 ? [] : cs.slice(i, i + e.old.length); if (!cut.length || cut.some(c => !c[1])) throw Error('고칠 글자를 찾지 못했습니다.');
+    const p = found.get(e.key), cs = chars(p), text = cs.map(c => c[0]).join(''), i = locate(text, e);
+    const cut = i < 0 ? [] : cs.slice(i, i + e.old.length); if (!cut.length || cut.some(c => !c[1])) throw Object.assign(Error('고칠 글자를 찾지 못했습니다.'), {key: e.key});
     for (let k = cut.length - 1; k >= 0; k--){ const [, n, at] = cut[k]; n.data = n.data.slice(0, at) + (k ? '' : e.text) + n.data.slice(at + 1); }
     for (const l of kids(p, 'linesegarray')) l.remove(); // 줄 위치는 한글이 열 때 다시 잡는다
   }
   for (const {f, dom, decl} of docs.values()) await rezip(f, new TextEncoder().encode(decl + new XMLSerializer().serializeToString(dom.documentElement)));
   return writeZip(zip);
 }
-return {hwp, hwpx, readCfb, writeCfb};
+return {hwp, hwpx, changed, inflate, readCfb, writeCfb};
 })();
 if (typeof module !== 'undefined') module.exports = Saver;
