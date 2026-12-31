@@ -19568,18 +19568,27 @@ function shaper(file){ // 글자·문단 모양을 복사해 조금 바꾼 새 �
     const d = rs[at[id]].data.slice(); fix(d, new DataView(d.buffer)); rs.splice(at[at.length - 1] + 1, 0, {...rs[at[id]], data: d}); const m = rs.findIndex(r => r.tag === 17), c = rs[m].data.slice(), w = new DataView(c.buffer); w.setInt32(slot * 4, w.getInt32(slot * 4, true) + 1, true); rs[m] = {...rs[m], data: c}; dirty = true; memo.set(k, at.length); return at.length; };
   return {
     char: (id, by) => add(21, 9, id, by, (d, v) => { for (let i = 21; i < 28; i++) v.setInt8(i, Math.max(-50, v.getInt8(i) + by)); }),
-    para: (id, e) => add(25, 13, id, e.line + '/' + e.keep + '/' + e.brk, (d, v) => { if (e.brk) v.setUint32(0, (v.getUint32(0, true) | 1 << 19) >>> 0, true); if (e.keep) v.setUint32(0, (v.getUint32(0, true) | 1 << 17) >>> 0, true); if (e.line){ if (v.getUint32(0, true) & 3) throw Error('줄 간격 방식이 다릅니다.'); v.setInt32(24, v.getInt32(24, true) + e.line, true); if (d.length >= 54) v.setInt32(50, v.getInt32(50, true) + e.line, true); } }),
+    para: (id, e) => add(25, 13, id, e.line + '/' + e.keep + '/' + e.brk + '/' + e.sb, (d, v) => { if (e.sb) v.setInt32(16, 0, true); if (e.brk) v.setUint32(0, (v.getUint32(0, true) | 1 << 19) >>> 0, true); if (e.keep) v.setUint32(0, (v.getUint32(0, true) | 1 << 17) >>> 0, true); if (e.line){ if (v.getUint32(0, true) & 3) throw Error('줄 간격 방식이 다릅니다.'); v.setInt32(24, v.getInt32(24, true) + e.line, true); if (d.length >= 54) v.setInt32(50, v.getInt32(50, true) + e.line, true); } }),
     async done(pack){ if (dirty) info.data = await pack(unrecords(rs)); },
   };
 }
 function formatPara(rs, h, e, shape){
   const w0 = rs[h].data.slice(), w = new DataView(w0.buffer);
   if (e.spacing) for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70; k++) if (rs[k].tag === 68){ const d = rs[k].data.slice(), v = new DataView(d.buffer); for (let p = 4; p < d.length; p += 8) v.setUint32(p, shape.char(v.getUint32(p, true), e.spacing), true); rs[k] = {...rs[k], data: d}; }
-  if (e.line || e.keep || e.brk) w.setUint16(8, shape.para(w.getUint16(8, true), e), true);
+  if (e.line || e.keep || e.brk || e.sb) w.setUint16(8, shape.para(w.getUint16(8, true), e), true);
   w.setUint16(16, 0, true); rs[h] = {...rs[h], data: w0}; for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70; k++) if (rs[k].tag === 69){ rs.splice(k, 1); break; }
 }
 function dropLines(rs){ // 쪽 나눔이 달라지므로 본문 문단의 줄 위치를 모두 지워 한글이 다시 잡게 한다
   for (let k = 0; k < rs.length; k++) if (rs[k].tag === 66 && rs[k].level === 0) for (let q = k + 1; q < rs.length && rs[q].tag >= 67 && rs[q].tag <= 70; q++) if (rs[q].tag === 69){ const d = rs[k].data.slice(); new DataView(d.buffer).setUint16(16, 0, true); rs[k] = {...rs[k], data: d}; rs.splice(q, 1); break; }
+}
+function cutAbove(rs, h, e){ // 표 칸 안: 이 문단 바로 위의 빈 문단 e.n개를 지운다
+  const lv = rs[h].level, bad = () => Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); let a = h, left = e.n;
+  while (left--){ let q = a - 1; while (q >= 0 && rs[q].level > lv) q--; if (q < 0 || rs[q].tag !== 66 || rs[q].level !== lv || rs.slice(q + 1, a).some(r => r.tag > 70 || r.tag === 67 && glyphs(r.data).some(c => c[0].trim()))) throw bad(); a = q; }
+  let c = a - 1; while (c >= 0 && !(rs[c].tag === 72 && rs[c].level === lv)) c--; if (c < 0) throw bad(); const d = rs[c].data.slice(), v = new DataView(d.buffer); v.setUint16(0, v.getUint16(0, true) - e.n, true); rs[c] = {...rs[c], data: d}; rs.splice(a, h - a);
+}
+function dropDeep(rs, h){ // 표 안의 높이가 달라지면 그 표의 줄 위치도 모두 다시 잡게 한다
+  let a = h; while (rs[a].level > 0) a--; let z = a + 1; while (z < rs.length && rs[z].level > 0) z++;
+  for (let k = z - 1; k > a; k--) if (rs[k].tag === 69){ let q = k; while (rs[q].tag !== 66) q--; const d = rs[q].data.slice(); new DataView(d.buffer).setUint16(16, 0, true); rs[q] = {...rs[q], data: d}; rs.splice(k, 1); }
 }
 function patchPara(rs, h, e){ // h: 문단 머리 기록의 번호
   const part = t => { for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70 && rs[k].level === rs[h].level + 1; k++) if (rs[k].tag === t) return k; return -1; };
@@ -19602,10 +19611,11 @@ async function hwp(original, edits){ // 고친 문단의 기록만 바꾼다. ed
     if (found.has(e.key)) continue;
     const {rs} = secs.get(e.sec); let a = -1; for (let n = -1, k = 0; k < rs.length; k++) if (rs[k].tag === 66 && rs[k].level === 0 && ++n === e.para){ a = k; break; }
     const same = []; for (let k = a; a >= 0 && k < rs.length && (k === a || rs[k].level > 0); k++) if (rs[k].tag === 66){ const t = rs[k + 1]?.tag === 67 ? bare(glyphs(rs[k + 1].data).map(c => c[0]).join('')) : ''; if (t === bare(e.before)) same.push(rs[k]); if (e.top) break; }
-    const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); p.mark = e.key; found.set(e.key, p);
+    const p = same[same.length > 1 && !e.top ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); p.mark = e.key; found.set(e.key, p);
   }
   const shape = shaper(file), flow = new Set();
-  for (const e of edits){ const {rs} = secs.get(e.sec), h = rs.findIndex(r => r.mark === e.key); if (e.del){ flow.add(rs); let q = h + 1; while (q < rs.length && rs[q].level > 0) q++; if (q >= rs.length || h === 0 || rs.slice(h, q).some(r => r.tag > 70)) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); rs.splice(h, q - h); } else if (e.fmt){ formatPara(rs, h, e, shape); flow.add(rs); } else patchPara(rs, h, e); }
+  for (const e of edits){ const {rs} = secs.get(e.sec), h = rs.findIndex(r => r.mark === e.key); if (e.del && e.n){ flow.add(rs); cutAbove(rs, h, e); } else if (e.del){ flow.add(rs); let q = h + 1; while (q < rs.length && rs[q].level > 0) q++; if (q >= rs.length || h === 0 || rs.slice(h, q).some(r => r.tag > 70)) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); rs.splice(h, q - h); } else if (e.fmt){ formatPara(rs, h, e, shape); flow.add(rs); } else patchPara(rs, h, e); }
+  for (const e of edits) if (e.fmt && e.path){ const {rs} = secs.get(e.sec); dropDeep(rs, rs.findIndex(r => r.mark === e.key)); }
   for (const rs of flow) dropLines(rs);
   const packed = file.list.find(x => x.path === 'FileHeader').data[36] & 1;
   const pack = async b => packed ? pipe(b, new CompressionStream('deflate-raw')) : b; await shape.done(pack);
@@ -19679,14 +19689,16 @@ async function hwpx(original, edits){ // edits: [{sec, para, order, before, o, o
       const s = new TextDecoder().decode(await unzip(f)), dom = new DOMParser().parseFromString(s, 'application/xml'); if (dom.getElementsByTagName('parsererror').length) throw Error('본문을 읽지 못했습니다.');
       docs.set(e.sec, {f, dom, decl: (s.match(/^\uFEFF?<\?xml[^>]*\?>/) || [''])[0]}); }
     if (!found.has(e.key)){ const top = kids(docs.get(e.sec).dom.documentElement, 'p')[e.para], same = !top ? [] : [top, ...[...top.getElementsByTagName('*')].filter(x => x.localName === 'p')].filter(x => bare(chars(x).map(c => c[0]).join('')) === bare(e.before));
-      const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); found.set(e.key, p); }
+      const p = same[same.length > 1 && !e.top ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); found.set(e.key, p); }
   }
   if (edits.some(e => e.fmt)) head = await parse('Contents/header.xml', '서식 정보');
   for (const e of edits){ // 자리를 모두 정한 뒤에 고친다. 같은 글이 든 칸의 순서가 밀리지 않게
     if (e.fmt){ const p = found.get(e.key); flow.add(docs.get(e.sec));
+      if (e.path){ let t = p; while (t.parentNode !== docs.get(e.sec).dom.documentElement) t = t.parentNode; for (const l of all(t, 'linesegarray')) l.remove(); }
+      if (e.del && e.n){ for (let k = 0; k < e.n; k++){ const q = p.previousElementSibling; if (!q || q.localName !== 'p' || bare(chars(q).map(c => c[0]).join('')) || kids(q, 'run').some(r => [...r.children].some(c => c.localName !== 't'))) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); q.remove(); } continue; }
       if (e.del){ if (kids(p, 'run').some(r => [...r.children].some(c => c.localName !== 't'))) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); p.remove(); continue; }
       if (e.spacing) for (const r of kids(p, 'run')) r.setAttribute('charPrIDRef', shape('charPr', r.getAttribute('charPrIDRef'), e.spacing, c => { for (const x of kids(c, 'spacing')) for (const a of [...x.attributes]) if (/^-?\d+$/.test(a.value)) x.setAttribute(a.name, Math.max(-50, +a.value + e.spacing)); }));
-      if (e.line || e.keep || e.brk) p.setAttribute('paraPrIDRef', shape('paraPr', p.getAttribute('paraPrIDRef'), e.line + '/' + e.keep + '/' + e.brk, c => { if (e.line) for (const x of all(c, 'lineSpacing')){ if (x.getAttribute('type') !== 'PERCENT') throw Error('줄 간격 방식이 다릅니다.'); x.setAttribute('value', +x.getAttribute('value') + e.line); } if (e.keep) for (const x of all(c, 'breakSetting')) x.setAttribute('keepWithNext', '1'); if (e.brk) for (const x of all(c, 'breakSetting')) x.setAttribute('pageBreakBefore', '1'); }));
+      if (e.line || e.keep || e.brk || e.sb) p.setAttribute('paraPrIDRef', shape('paraPr', p.getAttribute('paraPrIDRef'), e.line + '/' + e.keep + '/' + e.brk + '/' + e.sb, c => { if (e.sb) for (const m of all(c, 'margin')) for (const x of kids(m, 'prev')) x.setAttribute('value', '0'); if (e.line) for (const x of all(c, 'lineSpacing')){ if (x.getAttribute('type') !== 'PERCENT') throw Error('줄 간격 방식이 다릅니다.'); x.setAttribute('value', +x.getAttribute('value') + e.line); } if (e.keep) for (const x of all(c, 'breakSetting')) x.setAttribute('keepWithNext', '1'); if (e.brk) for (const x of all(c, 'breakSetting')) x.setAttribute('pageBreakBefore', '1'); }));
       for (const l of kids(p, 'linesegarray')) l.remove(); continue; }
     const p = found.get(e.key), cs = chars(p), text = cs.map(c => c[0]).join(''), i = locate(text, e);
     const cut = i < 0 ? [] : cs.slice(i, i + e.old.length); if (!cut.length || cut.some(c => !c[1])) throw Object.assign(Error('고칠 글자를 찾지 못했습니다.'), {key: e.key});
@@ -19793,15 +19805,22 @@ function plan(f, h, to){ // 표시된 말 → 실제로 바꿀 최소 부분
 }
 const size1 = t => [...t].length;
 // 빈 문단을 지우면 뒤 문단 번호가 당겨진다. e.loc·e.key는 고칠 때의 자리, e.nl·e.nk는 지금 자리
-function moved(l, key, x, by){ if (l.sec !== x.sec || l.para < x.para + (by < 0 ? 1 : 0)) return [l, key]; const k = key.split('|'), i = l.path ? 1 : 4; k[i] = +k[i] + by; return [{...l, para: l.para + by}, k.join('|')]; }
+const last = l => J(l.path).at(-1).cellParaIndex, inCell = l => l.path.replace(/\d+\}\]$/, ''), at = (l, i) => ({...l, path: inCell(l) + i + '}]'});
+function moved(l, key, x, dir){ // x 자리에서 빈 줄을 지웠을 때(dir -1)나 되살렸을 때(+1) 다른 문단의 새 자리
+  if (l.sec !== x.sec) return [l, key]; const k = key.split('|');
+  if (!x.path){ if (l.para < x.para + (dir < 0 ? 1 : 0)) return [l, key]; k[l.path ? 1 : 4] = l.para + dir; return [{...l, para: l.para + dir}, k.join('|')]; }
+  if (l.para !== x.para || !l.path?.startsWith(inCell(x))) return [l, key];
+  const n = x.n, rest = l.path.slice(inCell(x).length), i = parseInt(rest); if (i < last(x) - (dir < 0 ? 0 : n)) return [l, key];
+  const path = inCell(x) + (i + dir * n) + rest.slice(String(i).length); k[3] = path; if (rest === i + '}]' && +k[4] === i) k[4] = i + dir * n; return [{...l, path}, k.join('|')];
+}
 function edit(d, e){
   [e.nl, e.nk] = [e.loc, e.key]; if (e.fmt) format(d, e); else retype(d, e);
-  if (e.del) for (const x of d.ops || []) [x.nl, x.nk] = moved(x.nl, x.nk, e.loc, -1);
+  if (e.del){ const x = {...e.loc, n: e.n}; for (const o of d.ops || []) [o.nl, o.nk] = moved(o.nl, o.nk, x, -1); if (e.n) [e.nl, e.nk] = moved(e.loc, e.key, x, -1); }
   (d.ops ??= []).push(e);
 }
 function without(steps, s){ // 한 단계를 뺀 나머지. 뺀 단계가 빈 줄을 지웠으면 뒤 단계의 문단 번호를 되돌린다
-  const i = steps.indexOf(s), xs = s.filter(e => e.del).map(e => ({...e.loc})).reverse();
-  return [...steps.slice(0, i), ...steps.slice(i + 1).map(t => { const n = t.map(e => { let [l, k] = [e.loc, e.key]; for (const x of xs) [l, k] = moved(l, k, x, 1); if (e.del) for (const x of xs) if (x.sec === l.sec && l.para < x.para) x.para--; return {...e, loc: l, key: k}; }); return Object.assign(n, {from: t.from, to: t.to, fmt: t.fmt, why: t.why}); })];
+  const i = steps.indexOf(s), xs = s.filter(e => e.del).map(e => ({...e.loc, n: e.n})).reverse();
+  return [...steps.slice(0, i), ...steps.slice(i + 1).map(t => { const n = t.map(e => { let [l, k] = [e.loc, e.key]; for (const x of xs) [l, k] = moved(l, k, x, 1); if (e.del) xs.forEach((x, i) => { xs[i] = moved(x, x.path ? `||||${last(x)}` : '||||', {...l, n: e.n}, -1)[0]; }); return {...e, loc: l, key: k}; }); return Object.assign(n, {from: t.from, to: t.to, fmt: t.fmt, why: t.why}); })];
 }
 function retype(d, e){
   const l = e.loc, before = fullText(d, l), cs = [...before], n = size1(e.old), m = size1(e.text); if (cs.slice(e.o, e.o + n).join('') !== e.old) throw Error('글자 위치가 맞지 않습니다.');
@@ -19821,8 +19840,10 @@ const setPara = (d, l, p) => ask(d, l, 'applyParaFormat', 'applyParaFormatInCell
 function lineStarts(d, l){ const n = long(d, l), out = []; for (let i = 0; i < n && out.length < 200;){ const q = ask(d, l, 'getLineInfo', 'getLineInfoInCellByPath', i); if (q.charEnd <= i) break; out.push(q.charStart); i = q.charEnd; } return out; }
 function format(d, e){
   e.before = fullText(d, e.loc);
+  if (e.del && e.n){ const l = e.loc, i = last(l), id = paraProps(d, l).paraShapeId; for (let k = 1; k <= e.n; k++) if (fullText(d, at(l, i - k)).trim()) throw Error('빈 줄이 아닙니다.');
+    J(d.deleteRangeInCellByPath(l.sec, l.para, at(l, i - e.n).path, i - e.n, 0, i, 0)); d.setCellParaShapeIdByPath(l.sec, l.para, at(l, i - e.n).path, id); if (fullText(d, at(l, i - e.n)) !== e.before) throw Error('글이 달라졌습니다.'); return; }
   if (e.del){ if (e.before.trim() || J(d.getControlTextPositions(e.loc.sec, e.loc.para)).length) throw Error('빈 줄이 아닙니다.'); return J(d.deleteParagraph(e.loc.sec, e.loc.para)); }
-  if (e.brk) setPara(d, e.loc, {pageBreakBefore: true});
+  if (e.brk) setPara(d, e.loc, {pageBreakBefore: true}); if (e.sb) setPara(d, e.loc, {spacingBefore: 0});
   if (e.spacing) setSpacing(d, e.loc, charRuns(d, e.loc), e.spacing); if (e.line) setPara(d, e.loc, {lineSpacing: paraProps(d, e.loc).lineSpacing + e.line}); if (e.keep) setPara(d, e.loc, {keepWithNext: true});
   if (fullText(d, e.loc) !== e.before) throw Error('글이 달라졌습니다.');
 }
@@ -19872,22 +19893,38 @@ function outline(d){ // 본문 문단마다 [빈 줄인지, 시작하는 쪽]
     return {blank: p > 0 && !d.getTextRange(sec, p, 0, d.getParagraphLength(sec, p)).trim() && !J(d.getControlTextPositions(sec, p)).length, get page(){ if (at === undefined) try { at = J(d.getCursorRect(sec, p, 0)).pageIndex; } catch { at = -1; } return at; }}; }));
 }
 function origin(f, sec, count){ const idx = Array.from({length: count}, (_, i) => i); for (const e of f.steps.flat()) if (e.del && e.loc.sec === sec) idx.splice(e.loc.para, 1); return idx; } // 지금 번호 → 원본 번호
-async function plannedTops(f){ // 원본에서 빈 줄로 밀거나 쪽을 나눠 새 쪽에서 시작시킨 문단. 뒤에서부터 고친다
-  const d = new RHWP.HwpDocument(f.bytes), out = []; try { const all = outline(d), brk = f.brk ??= await Saver.breaks(f.bytes);
-    all.forEach((ps, sec) => { const idx = origin(f, sec, ps.length); for (let p = ps.length - 1; p > 1; p--){ if (ps[p].blank || !ps[p - 1].blank) continue; let a = p; while (a > 1 && ps[a - 1].blank) a--; if (ps[a - 1].page === ps[p].page || ps[p].page < 0) continue; // 앞 글과 같은 쪽이면 그냥 띄운 것
-      if (CAPTION.test(d.getTextRange(sec, p, 0, d.getParagraphLength(sec, p)))) continue; // 그림 자리로 비워 둔 줄
-      const run = p - a, cut = brk[sec]?.slice(a, p).some(Boolean), top = ps.slice(a, p).filter(x => x.page === ps[p].page).length; if (brk[sec]?.[p] || (cut ? top > 3 || !top : run < 3)) continue; // 4줄 이상은 표지처럼 일부러 띄운 것
-      const at = idx.indexOf(p), dels = Array.from({length: run}, (_, i) => idx.indexOf(p - 1 - i)); if (at < 0 || dels.some(x => x < 0)) continue;
-      out.push(topStep(f, sec, at, dels, true, `빈 줄로 넘긴 ${ps[p].page + 1}쪽 시작을 고정`)); } });
+function lastPages(list){ const m = new Map(); for (const p of list) if (p.loc) for (const c of p.at) if (c){ const k = p.loc.sec + '|' + p.loc.para; m.set(k, Math.max(m.get(k) ?? 0, c.page)); } return m; }
+async function plannedTops(f){ // 원본에서 빈 줄로 밀거나 쪽·구역을 나눠 새로 시작시킨 문단. 뒤에서부터 고친다
+  const d = new RHWP.HwpDocument(f.bytes), out = []; try { const all = outline(d), brk = f.brk ??= await Saver.breaks(f.bytes), base = layout(d).list, ends = lastPages(base);
+    all.forEach((ps, sec) => { const idx = origin(f, sec, ps.length); for (let p = ps.length - 1; p > 0; p--){ if (ps[p].blank) continue; const l = {sec, para: p}, pr = () => paraProps(d, l), now = idx.indexOf(p); if (now < 0) continue;
+      let a = p; while (a > 1 && ps[a - 1].blank) a--; const run = p - a, cut = brk[sec]?.slice(a, p).some(Boolean), first = a === 1 && !d.getTextRange(sec, 0, 0, d.getParagraphLength(sec, 0)).trim() && ps[0].page === ps[p].page && J(d.getControlTextPositions(sec, 0)).length < 4 && !base.some(q => q.loc?.path && q.loc.sec === sec && q.loc.para === 0); // 첫 문단에 표가 있으면 제목 아래를 띄운 것
+      if (brk[sec]?.[p] || pr0(d, l)){ if (pr().spacingBeforePx > 5 && ps[p].page > 0 && !f.steps.flat().some(e => e.sb && e.nl.sec === sec && e.nl.para === now)) out.push(topStep(f, sec, now, [], false, `${ps[p].page + 1}쪽 첫 문단 위 간격 없앰`, true)); continue; }
+      if (!run || ps[p].page < 0 || CAPTION.test(d.getTextRange(sec, p, 0, d.getParagraphLength(sec, p)))) continue; // 그림 자리로 비워 둔 줄은 둔다
+      if (!first && !cut && (Math.max(ps[a - 1].page, ends.get(sec + '|' + (a - 1)) ?? 0) === ps[p].page || run < 3)) continue; // 앞 글과 같은 쪽이면 그냥 띄운 것
+      if ((first || run > 3 && cut) && pr().alignment === 'center') continue; // 표지·제목처럼 일부러 띄운 것
+      const dels = Array.from({length: run}, (_, i) => idx.indexOf(p - 1 - i)); if (dels.some(x => x < 0)) continue;
+      out.push(topStep(f, sec, now, dels, !first, first ? `${ps[p].page + 1}쪽 첫머리 빈 줄` : `빈 줄로 넘긴 ${ps[p].page + 1}쪽 시작을 고정`, !first && pr().spacingBeforePx > 5)); } });
   } finally { d.free(); } return out;
 }
-function topStep(f, sec, p, dels, brk, why){ const at = q => ({key: `${sec}||||${q}`, loc: {sec, para: q}, fmt: true}), t = fullText(f.doc, {sec, para: p}).trim();
-  return Object.assign([...(brk ? [{...at(p), brk: true}] : []), ...dels.map(q => ({...at(q), del: true}))], {name: t ? brief(t) : '표·그림', why, note: `${brk ? '쪽 나눔 · ' : ''}빈 줄 ${dels.length}개 지움`}); }
+const pr0 = (d, l) => paraProps(d, l).pageBreakBefore;
+function topStep(f, sec, p, dels, brk, why, sb){ const at = q => ({key: `${sec}||||${q}`, loc: {sec, para: q}, fmt: true}), t = fullText(f.doc, {sec, para: p}).trim();
+  return Object.assign([...(brk || sb ? [{...at(p), brk, sb}] : []), ...dels.map(q => ({...at(q), del: true}))], {name: t ? brief(t) : '표·그림', why, note: [brk && '쪽 나눔', dels.length && `빈 줄 ${dels.length}개 지움`, sb && '위 간격 0'].filter(Boolean).join(' · ')}); }
 async function looseTop(f){ // 저절로 넘어와 쪽 맨 위에 남은 빈 줄
-  const all = outline(f.doc), brk = f.brk ??= await Saver.breaks(f.bytes), ends = new Map(); for (const p of f.list) if (p.loc) for (const c of p.at) if (c){ const k = p.loc.sec + '|' + p.loc.para; ends.set(k, Math.max(ends.get(k) ?? 0, c.page)); }
+  const all = outline(f.doc), brk = f.brk ??= await Saver.breaks(f.bytes), ends = lastPages(f.list);
   for (const [sec, ps] of all.entries()){ const idx = origin(f, sec, brk[sec]?.length ?? ps.length); for (let p = 2; p < ps.length; p++){ if (ps[p].blank || !ps[p - 1].blank || ps[p].page < 1) continue; const dels = []; let q = p - 1; while (q > 0 && ps[q].blank && ps[q].page === ps[p].page) dels.push(q--);
     if (!dels.length || CAPTION.test(fullText(f.doc, {sec, para: p})) || ps[q].page >= ps[p].page || (ends.get(sec + '|' + q) ?? -1) >= ps[p].page || dels.some(x => brk[sec]?.[idx[x]])) continue;
     return topStep(f, sec, p, dels, false, `${ps[p].page + 1}쪽 맨 위 빈 줄`); } }
+  const d = f.doc, deep = new Set(f.list.filter(p => p.loc?.path).flatMap(p => { const a = J(p.loc.path); return a.slice(1).map((_, i) => `${p.loc.sec}|${p.loc.para}|${JSON.stringify(a.slice(0, i + 1))}`); })); // 표 안의 표를 품은 문단
+  for (const p of f.list){ const l = p.loc, c = l?.path && p.at.find(Boolean); if (!c || c.page < 1 || !p.text.trim()) continue; const i = last(l); if (i < 2 || CAPTION.test(p.text)) continue; // 표 칸 안
+    const pageAt = l => { try { return J(d.getCursorRectByPath(l.sec, l.para, l.path, 0)).pageIndex; } catch { return -1; } }, empty = l => !fullText(d, l).trim() && !deep.has(`${l.sec}|${l.para}|${l.path}`);
+    let n = 0; while (n < i && empty(at(l, i - n - 1)) && pageAt(at(l, i - n - 1)) === c.page) n++; if (!n || n === i) continue; const q = at(l, i - n - 1), prev = f.list.find(x => x.loc?.path === q.path && x.loc.para === l.para && x.loc.sec === l.sec)?.at.findLast(Boolean)?.page ?? pageAt(q); if (prev >= c.page) continue;
+    return Object.assign([{fmt: true, key: p.key, loc: l, del: true, n}], {name: brief(p.text), why: `${c.page + 1}쪽 맨 위 빈 줄(표 안)`, note: `빈 줄 ${n}개 지움`}); }
+}
+function unsettled(f){ // 정리한 뒤에도 맨 윗줄에서 시작하지 않는 쪽과 그 까닭
+  const out = []; for (let n = 1; n < f.pages.length; n++){ const i = J(f.doc.getPageInfo(n)), top = i.marginTop + i.marginHeader; let b = null; for (const p of f.list) if (p.loc && p.text.trim()) for (const c of p.at) if (c && c.page === n && (!b || c.y < b.c.y)) b = {c, p};
+    if (!b || b.c.y - top < b.c.h * 1.5 + 8) continue; const l = b.p.loc, prev = l.path ? last(l) && !fullText(f.doc, at(l, last(l) - 1)).trim() : l.para && !fullText(f.doc, {sec: l.sec, para: l.para - 1}).trim();
+    out.push({c: b.c, name: brief(b.p.text), page: n + 1, why: !l.path && paraProps(f.doc, l).spacingBeforePx > 5 ? '문단 위 간격' : prev ? '앞에 빈 줄이나 그림' : l.path ? '표 안쪽 여백·그림' : '앞에 그림·표'}); }
+  return out;
 }
 async function tidy(o){
   const f = cur; if (f.locked) return say(`${f.locked}라 여기서 고칠 수 없습니다.`, true); say('문서를 정리하는 중입니다…'); await wait();
@@ -19902,13 +19939,15 @@ async function tidy(o){
     if (o.head){ const r = tidyHeads(f); batch(() => { for (const e of r) add([e], e); }); }
   } catch (e) { console.error(e); rebuild(f, f.steps.slice(0, n)); refresh(f); return say('문서를 정리하지 못했습니다. 원래대로 두었습니다.', true); }
   sel = null; refresh(f); say(made.length ? `정리함: ${made.length}건${f.pages.length < pages ? ` · ${pages}쪽 → ${f.pages.length}쪽` : ''}${hard ? ` · 무리해서 줄여야 해 그대로 둔 곳 ${hard}` : ''}` : hard ? `정한 범위 안에서는 당길 수 없는 곳이 ${hard}곳 있어 그대로 두었습니다.` : '정리할 곳이 없습니다.');
-  if (made.length) tidyList(f);
+  if (made.length || o.top && unsettled(f).length) tidyList(f, o.top);
 }
-function tidyList(f){ // 정리한 내용 보기·취소
+function goTo(f, c){ const d = $('#view').children[c.page], v = $('#view'); v.scrollTop += d.getBoundingClientRect().top - v.getBoundingClientRect().top + c.y / f.pages[c.page].h * d.clientHeight - v.clientHeight / 2; }
+function tidyList(f, top){ // 정리한 내용 보기·취소
+  const rest = top ? unsettled(f) : [];
   const rows = f.steps.filter(s => s.fmt).map(s => el('div', {className: 'tidyRow'}, el('div', {}, el('b', {textContent: s.from}), el('div', {className: 'sub', textContent: `${s.why} · ${s.to}`})),
-    el('button', {textContent: '보기', onclick: () => { const p = f.list.find(p => p.key === s[0].nk) || f.list.find(p => p.loc && p.loc.para >= s[0].nl.para && p.loc.sec === s[0].nl.sec), c = p?.at.find(Boolean); if (!c) return; const d = $('#view').children[c.page], v = $('#view'); v.scrollTop += d.getBoundingClientRect().top - v.getBoundingClientRect().top + c.y / f.pages[c.page].h * d.clientHeight - v.clientHeight / 2; }}),
-    el('button', {textContent: '취소', onclick: () => { rebuild(f, without(f.steps, s)); sel = null; refresh(f); if (f.steps.some(x => x.fmt)) tidyList(f); }})));
-  $('#detail').replaceChildren(el('div', {className: 'k', textContent: `문서 정리 ${rows.length}건`}), ...rows); $('#detail').scrollTop = 0;
+    el('button', {textContent: '보기', onclick: () => { const p = f.list.find(p => p.key === s[0].nk) || f.list.find(p => p.loc && p.loc.para >= s[0].nl.para && p.loc.sec === s[0].nl.sec), c = p?.at.find(Boolean); if (c) goTo(f, c); }}),
+    el('button', {textContent: '취소', onclick: () => { rebuild(f, without(f.steps, s)); sel = null; refresh(f); if (f.steps.some(x => x.fmt)) tidyList(f, top); }})));
+  $('#detail').replaceChildren(el('div', {className: 'k', textContent: `문서 정리 ${rows.length}건`}), ...rows, ...(rest.length ? [el('div', {className: 'k', textContent: `아직 맨 윗줄이 아닌 쪽 ${rest.length}곳`}), ...rest.map(r => el('div', {className: 'tidyRow'}, el('div', {}, el('b', {textContent: `${r.page}쪽 ${r.name}`}), el('div', {className: 'sub', textContent: '까닭: ' + r.why})), el('button', {textContent: '보기', onclick: () => goTo(f, r.c)})))] : [])); $('#detail').scrollTop = 0;
 }
 function rebuild(f, steps){ f.doc.free(); f.doc = new RHWP.HwpDocument(f.bytes); f.steps = []; f.doc.beginBatch(); try { for (const s of steps){ for (const e of s) edit(f.doc, e); f.steps.push(s); } } finally { f.doc.endBatch(); } }
 function fix(h, to, all){
@@ -19964,13 +20003,13 @@ async function saveDoc(){
         const full = new Map(l0.filter(q => q.loc).map(q => [q.key, fullText(first, q.loc).replace(/\s/g, '')]));
         for (const e of part) order[e.key] ??= l0.filter(q => q.loc && q.loc.sec === e.loc.sec && q.loc.para === e.loc.para && full.get(q.key) === full.get(e.key)).sort((a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < Math.max(x.length, y.length); i++) if (x[i] !== y[i]) return (x[i] ?? -1) - (y[i] ?? -1); return 0; }).findIndex(q => q.key === e.key);
       } finally { first.free(); } }
-      out = await Saver[hwp ? 'hwp' : 'hwpx'](out, part.map(e => ({sec: e.loc.sec, para: e.loc.para, top: !e.loc.path, order: order[e.key], ...e, o: [...e.before].slice(0, e.o).join('').length})));
+      out = await Saver[hwp ? 'hwp' : 'hwpx'](out, part.map(e => ({sec: e.loc.sec, para: e.loc.para, path: e.loc.path, top: !e.loc.path, order: order[e.key], ...e, o: [...e.before].slice(0, e.o).join('').length})));
     } catch (e) { if (e.key) e.key = part.find(x => x.key === e.key)?.nk; throw e; }
     test = readDoc(out); // 다시 열어 글자가 모두 맞는지 본다
     const a = new Map(f.list.map(p => [p.key, p.loc ? fullText(f.doc, p.loc) : p.text]));
-    if (hwp && Saver.changed(f.bytes, out) > new Set(texts(f).map(e => e.nk)).size + f.steps.flat().filter(e => e.del).length) throw Error('고치지 않은 글이 달라짐');
+    if (hwp && Saver.changed(f.bytes, out) > new Set(texts(f).map(e => e.nk)).size + f.steps.flat().reduce((n, e) => n + (e.del ? e.n || 1 : 0), 0)) throw Error('고치지 않은 글이 달라짐');
     const diff = f.list.filter(p => p.loc && a.get(p.key) !== textAt(test.doc, p.loc)), mine = new Set(f.steps.flat().map(e => e.nk));
-    for (const e of f.steps.flat()) if (e.fmt && !e.del){ const p = f.list.find(p => p.key === e.nk) || {key: e.nk, loc: e.nl, text: ''}, look = d => { if (e.spacing) return JSON.stringify(charRuns(d, e.nl).map(r => r.sp)); const q = paraProps(d, e.nl); return [q.lineSpacing, q.keepWithNext, q.pageBreakBefore].join(); }; if (!diff.includes(p) && look(f.doc) !== look(test.doc)) diff.push(p); }
+    for (const e of f.steps.flat()) if (e.fmt && !e.del){ const p = f.list.find(p => p.key === e.nk) || {key: e.nk, loc: e.nl, text: ''}, look = d => { if (e.spacing) return JSON.stringify(charRuns(d, e.nl).map(r => r.sp)); const q = paraProps(d, e.nl); return [q.lineSpacing, q.keepWithNext, q.pageBreakBefore, e.sb && q.spacingBeforePx].join(); }; if (!diff.includes(p) && look(f.doc) !== look(test.doc)) diff.push(p); }
     if (diff.length){ // 글상자 안처럼 저장되지 않는 자리는 빼고 나머지를 저장한다
       if (diff.some(p => !mine.has(p.key))) throw Error('고치지 않은 글이 달라짐: ' + diff.find(p => !mine.has(p.key)).text.slice(0, 20));
       drop(f, new Set(diff.map(p => p.key)), left); again = f.steps.length > 0; if (!again) throw Error('글상자 등 저장할 수 없는 자리: ' + left.join(', ')); continue; }
@@ -20035,7 +20074,7 @@ function size(){ // 표시는 % 좌표라 쪽 크기만 바꾸면 된다
 }
 function doneMarks(){ // 고친 자리: 뒤에 같은 문단을 더 고쳤으면 그만큼 옮긴다
   const es = cur.steps.flat(); return es.map((e, i) => { let o = e.o;
-    if (e.fmt){ const p = !e.line && !e.del && !e.brk && cur.list.find(p => p.key === e.nk), c = p && p.at.findLast(Boolean); return {tidy: true, rects: c ? rects(p, p.at.findIndex(x => x && x.page === c.page && Math.abs(x.y - c.y) < 3), p.at.length) : [], title: e.note}; } for (const x of es.slice(i + 1)) if (!x.fmt && x.nk === e.nk && x.o < o) o += size1(x.text) - size1(x.old);
+    if (e.fmt){ const p = !e.line && !e.del && !e.brk && !e.sb && cur.list.find(p => p.key === e.nk), c = p && p.at.findLast(Boolean); return {tidy: true, rects: c ? rects(p, p.at.findIndex(x => x && x.page === c.page && Math.abs(x.y - c.y) < 3), p.at.length) : [], title: e.note}; } for (const x of es.slice(i + 1)) if (!x.fmt && x.nk === e.nk && x.o < o) o += size1(x.text) - size1(x.old);
     const p = cur.list.find(p => p.key === e.nk), s = p ? p.at.findIndex(c => c && c.o === o) : -1; let q = s, t = s + Math.max(1, e.text.length); if (p) { while (q > 0 && /[가-힣\d]/.test(p.text[q - 1])) q--; while (t < p.text.length && /[가-힣\d]/.test(p.text[t])) t++; }
     return {rects: s < 0 ? [] : rects(p, q, t), title: `${e.old} → ${e.text}`}; }); }
 function drawHits(){

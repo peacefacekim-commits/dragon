@@ -60,18 +60,27 @@ function shaper(file){ // 글자·문단 모양을 복사해 조금 바꾼 새 �
     const d = rs[at[id]].data.slice(); fix(d, new DataView(d.buffer)); rs.splice(at[at.length - 1] + 1, 0, {...rs[at[id]], data: d}); const m = rs.findIndex(r => r.tag === 17), c = rs[m].data.slice(), w = new DataView(c.buffer); w.setInt32(slot * 4, w.getInt32(slot * 4, true) + 1, true); rs[m] = {...rs[m], data: c}; dirty = true; memo.set(k, at.length); return at.length; };
   return {
     char: (id, by) => add(21, 9, id, by, (d, v) => { for (let i = 21; i < 28; i++) v.setInt8(i, Math.max(-50, v.getInt8(i) + by)); }),
-    para: (id, e) => add(25, 13, id, e.line + '/' + e.keep + '/' + e.brk, (d, v) => { if (e.brk) v.setUint32(0, (v.getUint32(0, true) | 1 << 19) >>> 0, true); if (e.keep) v.setUint32(0, (v.getUint32(0, true) | 1 << 17) >>> 0, true); if (e.line){ if (v.getUint32(0, true) & 3) throw Error('줄 간격 방식이 다릅니다.'); v.setInt32(24, v.getInt32(24, true) + e.line, true); if (d.length >= 54) v.setInt32(50, v.getInt32(50, true) + e.line, true); } }),
+    para: (id, e) => add(25, 13, id, e.line + '/' + e.keep + '/' + e.brk + '/' + e.sb, (d, v) => { if (e.sb) v.setInt32(16, 0, true); if (e.brk) v.setUint32(0, (v.getUint32(0, true) | 1 << 19) >>> 0, true); if (e.keep) v.setUint32(0, (v.getUint32(0, true) | 1 << 17) >>> 0, true); if (e.line){ if (v.getUint32(0, true) & 3) throw Error('줄 간격 방식이 다릅니다.'); v.setInt32(24, v.getInt32(24, true) + e.line, true); if (d.length >= 54) v.setInt32(50, v.getInt32(50, true) + e.line, true); } }),
     async done(pack){ if (dirty) info.data = await pack(unrecords(rs)); },
   };
 }
 function formatPara(rs, h, e, shape){
   const w0 = rs[h].data.slice(), w = new DataView(w0.buffer);
   if (e.spacing) for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70; k++) if (rs[k].tag === 68){ const d = rs[k].data.slice(), v = new DataView(d.buffer); for (let p = 4; p < d.length; p += 8) v.setUint32(p, shape.char(v.getUint32(p, true), e.spacing), true); rs[k] = {...rs[k], data: d}; }
-  if (e.line || e.keep || e.brk) w.setUint16(8, shape.para(w.getUint16(8, true), e), true);
+  if (e.line || e.keep || e.brk || e.sb) w.setUint16(8, shape.para(w.getUint16(8, true), e), true);
   w.setUint16(16, 0, true); rs[h] = {...rs[h], data: w0}; for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70; k++) if (rs[k].tag === 69){ rs.splice(k, 1); break; }
 }
 function dropLines(rs){ // 쪽 나눔이 달라지므로 본문 문단의 줄 위치를 모두 지워 한글이 다시 잡게 한다
   for (let k = 0; k < rs.length; k++) if (rs[k].tag === 66 && rs[k].level === 0) for (let q = k + 1; q < rs.length && rs[q].tag >= 67 && rs[q].tag <= 70; q++) if (rs[q].tag === 69){ const d = rs[k].data.slice(); new DataView(d.buffer).setUint16(16, 0, true); rs[k] = {...rs[k], data: d}; rs.splice(q, 1); break; }
+}
+function cutAbove(rs, h, e){ // 표 칸 안: 이 문단 바로 위의 빈 문단 e.n개를 지운다
+  const lv = rs[h].level, bad = () => Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); let a = h, left = e.n;
+  while (left--){ let q = a - 1; while (q >= 0 && rs[q].level > lv) q--; if (q < 0 || rs[q].tag !== 66 || rs[q].level !== lv || rs.slice(q + 1, a).some(r => r.tag > 70 || r.tag === 67 && glyphs(r.data).some(c => c[0].trim()))) throw bad(); a = q; }
+  let c = a - 1; while (c >= 0 && !(rs[c].tag === 72 && rs[c].level === lv)) c--; if (c < 0) throw bad(); const d = rs[c].data.slice(), v = new DataView(d.buffer); v.setUint16(0, v.getUint16(0, true) - e.n, true); rs[c] = {...rs[c], data: d}; rs.splice(a, h - a);
+}
+function dropDeep(rs, h){ // 표 안의 높이가 달라지면 그 표의 줄 위치도 모두 다시 잡게 한다
+  let a = h; while (rs[a].level > 0) a--; let z = a + 1; while (z < rs.length && rs[z].level > 0) z++;
+  for (let k = z - 1; k > a; k--) if (rs[k].tag === 69){ let q = k; while (rs[q].tag !== 66) q--; const d = rs[q].data.slice(); new DataView(d.buffer).setUint16(16, 0, true); rs[q] = {...rs[q], data: d}; rs.splice(k, 1); }
 }
 function patchPara(rs, h, e){ // h: 문단 머리 기록의 번호
   const part = t => { for (let k = h + 1; k < rs.length && rs[k].tag >= 67 && rs[k].tag <= 70 && rs[k].level === rs[h].level + 1; k++) if (rs[k].tag === t) return k; return -1; };
@@ -94,10 +103,11 @@ async function hwp(original, edits){ // 고친 문단의 기록만 바꾼다. ed
     if (found.has(e.key)) continue;
     const {rs} = secs.get(e.sec); let a = -1; for (let n = -1, k = 0; k < rs.length; k++) if (rs[k].tag === 66 && rs[k].level === 0 && ++n === e.para){ a = k; break; }
     const same = []; for (let k = a; a >= 0 && k < rs.length && (k === a || rs[k].level > 0); k++) if (rs[k].tag === 66){ const t = rs[k + 1]?.tag === 67 ? bare(glyphs(rs[k + 1].data).map(c => c[0]).join('')) : ''; if (t === bare(e.before)) same.push(rs[k]); if (e.top) break; }
-    const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); p.mark = e.key; found.set(e.key, p);
+    const p = same[same.length > 1 && !e.top ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); p.mark = e.key; found.set(e.key, p);
   }
   const shape = shaper(file), flow = new Set();
-  for (const e of edits){ const {rs} = secs.get(e.sec), h = rs.findIndex(r => r.mark === e.key); if (e.del){ flow.add(rs); let q = h + 1; while (q < rs.length && rs[q].level > 0) q++; if (q >= rs.length || h === 0 || rs.slice(h, q).some(r => r.tag > 70)) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); rs.splice(h, q - h); } else if (e.fmt){ formatPara(rs, h, e, shape); flow.add(rs); } else patchPara(rs, h, e); }
+  for (const e of edits){ const {rs} = secs.get(e.sec), h = rs.findIndex(r => r.mark === e.key); if (e.del && e.n){ flow.add(rs); cutAbove(rs, h, e); } else if (e.del){ flow.add(rs); let q = h + 1; while (q < rs.length && rs[q].level > 0) q++; if (q >= rs.length || h === 0 || rs.slice(h, q).some(r => r.tag > 70)) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); rs.splice(h, q - h); } else if (e.fmt){ formatPara(rs, h, e, shape); flow.add(rs); } else patchPara(rs, h, e); }
+  for (const e of edits) if (e.fmt && e.path){ const {rs} = secs.get(e.sec); dropDeep(rs, rs.findIndex(r => r.mark === e.key)); }
   for (const rs of flow) dropLines(rs);
   const packed = file.list.find(x => x.path === 'FileHeader').data[36] & 1;
   const pack = async b => packed ? pipe(b, new CompressionStream('deflate-raw')) : b; await shape.done(pack);
@@ -171,14 +181,16 @@ async function hwpx(original, edits){ // edits: [{sec, para, order, before, o, o
       const s = new TextDecoder().decode(await unzip(f)), dom = new DOMParser().parseFromString(s, 'application/xml'); if (dom.getElementsByTagName('parsererror').length) throw Error('본문을 읽지 못했습니다.');
       docs.set(e.sec, {f, dom, decl: (s.match(/^\uFEFF?<\?xml[^>]*\?>/) || [''])[0]}); }
     if (!found.has(e.key)){ const top = kids(docs.get(e.sec).dom.documentElement, 'p')[e.para], same = !top ? [] : [top, ...[...top.getElementsByTagName('*')].filter(x => x.localName === 'p')].filter(x => bare(chars(x).map(c => c[0]).join('')) === bare(e.before));
-      const p = same[same.length > 1 ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); found.set(e.key, p); }
+      const p = same[same.length > 1 && !e.top ? e.order : 0]; if (!p) throw Object.assign(Error('고칠 문단을 찾지 못했습니다.'), {key: e.key}); found.set(e.key, p); }
   }
   if (edits.some(e => e.fmt)) head = await parse('Contents/header.xml', '서식 정보');
   for (const e of edits){ // 자리를 모두 정한 뒤에 고친다. 같은 글이 든 칸의 순서가 밀리지 않게
     if (e.fmt){ const p = found.get(e.key); flow.add(docs.get(e.sec));
+      if (e.path){ let t = p; while (t.parentNode !== docs.get(e.sec).dom.documentElement) t = t.parentNode; for (const l of all(t, 'linesegarray')) l.remove(); }
+      if (e.del && e.n){ for (let k = 0; k < e.n; k++){ const q = p.previousElementSibling; if (!q || q.localName !== 'p' || bare(chars(q).map(c => c[0]).join('')) || kids(q, 'run').some(r => [...r.children].some(c => c.localName !== 't'))) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); q.remove(); } continue; }
       if (e.del){ if (kids(p, 'run').some(r => [...r.children].some(c => c.localName !== 't'))) throw Object.assign(Error('빈 줄이 아닙니다.'), {key: e.key}); p.remove(); continue; }
       if (e.spacing) for (const r of kids(p, 'run')) r.setAttribute('charPrIDRef', shape('charPr', r.getAttribute('charPrIDRef'), e.spacing, c => { for (const x of kids(c, 'spacing')) for (const a of [...x.attributes]) if (/^-?\d+$/.test(a.value)) x.setAttribute(a.name, Math.max(-50, +a.value + e.spacing)); }));
-      if (e.line || e.keep || e.brk) p.setAttribute('paraPrIDRef', shape('paraPr', p.getAttribute('paraPrIDRef'), e.line + '/' + e.keep + '/' + e.brk, c => { if (e.line) for (const x of all(c, 'lineSpacing')){ if (x.getAttribute('type') !== 'PERCENT') throw Error('줄 간격 방식이 다릅니다.'); x.setAttribute('value', +x.getAttribute('value') + e.line); } if (e.keep) for (const x of all(c, 'breakSetting')) x.setAttribute('keepWithNext', '1'); if (e.brk) for (const x of all(c, 'breakSetting')) x.setAttribute('pageBreakBefore', '1'); }));
+      if (e.line || e.keep || e.brk || e.sb) p.setAttribute('paraPrIDRef', shape('paraPr', p.getAttribute('paraPrIDRef'), e.line + '/' + e.keep + '/' + e.brk + '/' + e.sb, c => { if (e.sb) for (const m of all(c, 'margin')) for (const x of kids(m, 'prev')) x.setAttribute('value', '0'); if (e.line) for (const x of all(c, 'lineSpacing')){ if (x.getAttribute('type') !== 'PERCENT') throw Error('줄 간격 방식이 다릅니다.'); x.setAttribute('value', +x.getAttribute('value') + e.line); } if (e.keep) for (const x of all(c, 'breakSetting')) x.setAttribute('keepWithNext', '1'); if (e.brk) for (const x of all(c, 'breakSetting')) x.setAttribute('pageBreakBefore', '1'); }));
       for (const l of kids(p, 'linesegarray')) l.remove(); continue; }
     const p = found.get(e.key), cs = chars(p), text = cs.map(c => c[0]).join(''), i = locate(text, e);
     const cut = i < 0 ? [] : cs.slice(i, i + e.old.length); if (!cut.length || cut.some(c => !c[1])) throw Object.assign(Error('고칠 글자를 찾지 못했습니다.'), {key: e.key});
