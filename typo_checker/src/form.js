@@ -109,15 +109,16 @@ function classify(d, form, over = {}){
       if (title && !hit && text.length <= 60) id = 'title'; else if (p.where === 'table') id = form.table && hit ? hit[1] : 'table'; else id = hit ? hit[1] : 'body'; title = false; }
     return over[i] || id; });
 }
-function smallRuns(d, p, bold, form){ // 괄호 속(제목류는 쌍점 뒤도) 작은 글씨는 일부러 줄인 것으로 보고 그대로 둔다
+function smallRuns(d, p, bold, form, size){ // size: 맞출 크기. 그보다 작지 않으면 작은 글씨가 아니다
+  // 괄호 속(제목류는 쌍점 뒤도) 작은 글씨는 일부러 줄인 것으로 보고 그대로 둔다
   const out = new Set(); if (!form.small) return out; const max = Math.max(0, ...p.runs.filter(x => x.text.trim()).map(x => d.size(x.id))); let depth = 0, tail = false;
   for (const x of p.runs){ let inside = 0, total = 0; for (const c of x.text){ if (/[(（]/.test(c)) depth++; if (c.trim()){ total++; if (depth > 0 || tail) inside++; } if (/[)）]/.test(c)) depth = Math.max(0, depth - 1); if (/[:：]/.test(c) && bold) tail = true; }
-    if (total && d.size(x.id) < max && inside * 2 >= total) out.add(x); }
+    if (total && d.size(x.id) < max && !(size && d.size(x.id) >= size * 100) && inside * 2 >= total) out.add(x); }
   return out;
 }
 async function apply(u, form, over, only){ // only: 문단 번호 → 맞출 항목들. 없으면 전부 // → {bytes, n: 서식을 맞춘 문단 수}
   const d = await open(u), before = JSON.stringify(d.list.map(p => p.text)), cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])); let n = 0;
-  d.list.forEach((p, i) => { let r = rules.get(cls[i]); if (!r || only && !only.has(i)) return; n++; const small = smallRuns(d, p, r.bold === 'on', form); if (only){ const ks = [...only.get(i)].sort(), q = {...r, id: r.id + ks}; for (const [k] of COLS) if (!ks.includes(k)) q[k] = ''; r = q; } p.set(d.makePara(p.para, r)); for (const x of p.runs) if (!small.has(x)) x.set(d.makeChar(x.id, r)); });
+  d.list.forEach((p, i) => { let r = rules.get(cls[i]); if (!r || only && !only.has(i)) return; n++; const small = smallRuns(d, p, r.bold === 'on', form, r.size); if (only){ const ks = [...only.get(i)].sort(), q = {...r, id: r.id + ks}; for (const [k] of COLS) if (!ks.includes(k)) q[k] = ''; r = q; } p.set(d.makePara(p.para, r)); for (const x of p.runs) if (!small.has(x)) x.set(d.makeChar(x.id, r)); });
   for (const k in PAGE) if (has(form.page[k])) d.setMargin(k, Math.round(form.page[k] * MM));
   const bytes = await d.bytes(); if (JSON.stringify((await open(bytes)).list.map(p => p.text)) !== before) throw Error('글자 내용이 달라져 적용하지 않았습니다.'); return {bytes, n};
 }
@@ -134,15 +135,28 @@ function extract(d, form){ // 기준 문서에서 구분별로 가장 많이 쓰
 /* ── 서로 다른 곳 찾기: 같은 구분끼리 비교한다 ── */
 const CHAR = ['font', 'size', 'bold', 'ratio', 'spacing'], ONE = /^[○◯◦ㅇo\-–―·※*□■❏❑▶]$/;
 const HEAD = /^([\s\u3000]*)([○◯◦ㅇo\-–―·※*□■❏❑▶]|\d+[.)]|\(\d+\)|[가-하][.)]|\([가-하]\)|[①-⑳㉮-㉻]|[Ⅰ-Ⅻ]\.?)([\s\u3000]*)/;
+function headOf(p, t){ // 문단 앞머리 → {k: 앞 빈칸·기호·뒤 빈칸, m, one}. 견줄 수 없으면 null
+  if (p.where !== 'body' || p.bullet || t === null || /^[\s\u3000]*\S{0,4}[ \u3000]*\u00a0/.test(p.text)) return null; // 탭·고정폭 빈칸으로 띄운 줄은 글자로 고칠 수 없다
+  const m = HEAD.exec(t); if (!m || !m[0].trim() || m[0].length === t.length) return null; const one = ONE.test(m[2]); return {k: m[1] + '\n' + (one ? m[2] : '') + '\n' + m[3], m, one};
+}
+const most = (h, one) => [...h].filter(x => !!x[0].split('\n')[1] === one).sort((a, b) => b[1] - a[1])[0]?.[0];
+const MORE = [['□ 항목', '□ ■ ❏ ❑'], ['▶ 항목', '▶ ▷ ►'], ['◇ 항목', '◇ ◆'], ['가. 항목', '가.'], ['1) 항목', '1)'], ['가) 항목', '가)'], ['(1) 항목', '(1)'], ['(가) 항목', '(가)'], ['① 항목', '①'], ['☞ 참고', '☞']];
+function learn(d, base){ // 참조할 문서 → 양식. 그 문서에 있는 구분은 그 모양대로, 없는 구분은 원래대로 둔다
+  const from = structuredClone(base), used = new Set(from.rules.flatMap(r => (r.marks || '').split(/\s+/))), body = d.list.filter(p => p.where === 'body' && p.text.trim()).map(p => (p.bullet ? p.bullet + ' ' : '') + p.text.replace(/[\s\u3000]+/g, ' ').trim());
+  MORE.forEach(([name, marks], i) => { const ms = marks.split(' '); if (!ms.some(m => used.has(m)) && body.some(t => ms.some(m => hasMark(t, m)))) from.rules.splice(-3, 0, rule('m' + i, name, marks, '', '', '', '', {ratio: '', spacing: ''})); });
+  for (const r of from.rules) for (const [k] of COLS) r[k] = ''; const {form, found} = extract(d, from), cls = classify(d, form), heads = {};
+  for (const r of form.rules){ const h = new Map(), n = new Map(); d.list.forEach((p, i) => { if (cls[i] !== r.id) return; const v = d.para(p.para).indent; n.set(v, (n.get(v) || 0) + 1); const x = !r.fixed && headOf(p, p.text); if (x) h.set(x.k, (h.get(x.k) || 0) + 1); });
+    const all = [...n.values()].reduce((a, b) => a + b, 0); if (Math.max(0, ...n.values()) < all * .9) r.indent = ''; // 첫 줄은 글 길이에 맞춰 저마다 준 값이면 따르지 않는다
+    if (h.size) heads[r.id] = [most(h, true), most(h, false)].filter(Boolean); }
+  form.heads = heads; return {form, found};
+}
 function odd(d, form, over, textOf){ // → {found: [{i, id, key, now, to}], tally: 구분|항목 → 값마다 문단 수}
   const cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])), found = [], heads = new Map(), mine = [], tally = new Map();
-  d.list.forEach((p, i) => { const r = rules.get(cls[i]); if (!r) return; const seen = new Set(), put = (key, now) => { const k = key + '|' + now; if (has(now) && !seen.has('=' + k)){ seen.add('=' + k); const t = tally.get(r.id + '|' + key) || tally.set(r.id + '|' + key, new Map()).get(r.id + '|' + key); t.set(now, (t.get(now) || 0) + 1); } if (has(r[key]) && has(now) && now !== r[key] && !seen.has(k)){ seen.add(k); found.push({i, id: r.id, key, now, to: r[key]}); } }, small = smallRuns(d, p, r.bold === 'on', form);
+  d.list.forEach((p, i) => { const r = rules.get(cls[i]); if (!r) return; const seen = new Set(), put = (key, now) => { const k = key + '|' + now; if (has(now) && !seen.has('=' + k)){ seen.add('=' + k); const t = tally.get(r.id + '|' + key) || tally.set(r.id + '|' + key, new Map()).get(r.id + '|' + key); t.set(now, (t.get(now) || 0) + 1); } if (has(r[key]) && has(now) && now !== r[key] && !seen.has(k)){ seen.add(k); found.push({i, id: r.id, key, now, to: r[key]}); } }, small = smallRuns(d, p, r.bold === 'on', form, r.size);
     for (const x of p.runs) if (x.text.trim() && !small.has(x)){ const c = d.char(x.id); for (const k of CHAR) if (/[\p{L}\p{N}]/u.test(x.text) || k === 'size') put(k, c[k]); }
     const q = d.para(p.para); for (const k of ['line', 'align', 'left', 'indent', 'before', 'after']) put(k, q[k]);
-    if (r.fixed || p.where !== 'body' || p.bullet || /^[\s\u3000]*\S{0,4}[ \u3000]*\u00a0/.test(p.text)) return; // 탭·고정폭 빈칸으로 띄운 줄은 글자로 고칠 수 없다
-    const t = textOf(p, i), m = t === null ? null : HEAD.exec(t); if (!m || !m[0].trim() || m[0].length === t.length) return;
-    const one = ONE.test(m[2]), k = m[1] + '\n' + (one ? m[2] : '') + '\n' + m[3], h = heads.get(r.id) || heads.set(r.id, new Map()).get(r.id); h.set(k, (h.get(k) || 0) + 1); mine.push({i, id: r.id, k, m, one}); });
-  for (const {i, id, k, m, one} of mine){ const best = [...heads.get(id)].filter(x => !!x[0].split('\n')[1] === one).sort((a, b) => b[1] - a[1])[0][0]; if (best === k) continue; const [a, b, c] = best.split('\n'); found.push({i, id, key: 'head', now: m[0], to: a + (one ? b : m[2]) + c}); }
+    const x = !r.fixed && headOf(p, textOf(p, i)); if (!x) return; const h = heads.get(r.id) || heads.set(r.id, new Map()).get(r.id); h.set(x.k, (h.get(x.k) || 0) + 1); mine.push({i, id: r.id, ...x}); });
+  for (const {i, id, k, m, one} of mine){ const best = form.heads?.[id]?.find(x => !!x.split('\n')[1] === one) || most(heads.get(id), one); if (best === k) continue; const [a, b, c] = best.split('\n'); found.push({i, id, key: 'head', now: m[0], to: a + (one ? b : m[2]) + c}); }
   return {found, tally};
 }
 
@@ -184,7 +198,8 @@ function check(f){
   for (const k in PAGE) o.page[k] = num(f.page?.[k], 0, 200);
   f.rules.forEach((r, i) => { const fixed = ['title', 'body', 'table'].includes(r.id), q = {id: fixed ? r.id : 'r' + i, name: s(r.name), fixed, marks: fixed ? null : s(r.marks)};
     for (const [k, , lo, hi] of COLS) q[k] = lo === undefined ? s(r[k]) : num(r[k], lo, hi); if (!(q.bold in BOLD)) q.bold = ''; if (!(q.align in ALIGNS)) q.align = ''; o.rules.push(q); });
+  if (f.heads && typeof f.heads === 'object'){ o.heads = {}; f.rules.forEach((r, i) => { const h = f.heads[r.id]; if (Array.isArray(h)) o.heads[o.rules[i].id] = h.filter(x => /^[ \t\u3000]{0,40}\n.?\n[ \t\u3000]{0,20}$/.test(x)); }); } if (f.name) o.name = s(f.name);
   return o;
 }
-return {odd, open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
+return {odd, learn, open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
 })();
