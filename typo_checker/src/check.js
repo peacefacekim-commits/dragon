@@ -231,6 +231,8 @@ function nearest(word, list){
   const nfd = s => [...s.normalize('NFD')], dist = (a, b) => { let r = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++){ let q = [i]; for (let k = 1; k <= b.length; k++) q[k] = Math.min(q[k - 1] + 1, r[k] + 1, r[k - 1] + (a[i - 1] !== b[k - 1])); r = q; } return r[b.length]; };
   return list.map(x => x.normalize('NFC')).map(x => [x, dist(nfd(word), nfd(x))]).filter(([x, n]) => n > 0 && n <= 2).sort((a, b) => a[1] - b[1]).slice(0, 3).map(x => x[0]);
 }
-return {run, nearest, stem};
+// 등록할 말들: 두 글자 용어는 이름 끝 글자와 조사를 가릴 수 없어 둘 다 기억한다 (신증이 → 신증이, 신증)
+function learn(w){ const m = w.match(/^(.{2})(은|는|이|가|을|를|의|에|과|와|로|으로|도|에서|까지|부터)$/); return m && josaOk(m[1], m[2]) ? [w, m[1]] : [stem(w)]; }
+return {run, nearest, stem, learn};
 })();
 if (typeof module !== 'undefined') module.exports = Checker;
