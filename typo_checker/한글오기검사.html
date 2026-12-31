@@ -19374,7 +19374,11 @@ function run(paras, spell, mine = new Set()){
     for (const m of t.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g)) if (+m[1] > 24 || +m[2] > 59) add(p, m.index, m.index + m[0].length, 'maybe', '날짜', '', '없는 시각입니다.');
   }
   function symbols(t, p){
-    for (const m of t.matchAll(/？/g)){ const ask = /(까|요|나|가|니|냐|지|죠)$/.test(t.slice(0, m.index)) && !/^[가-힣]/.test(t.slice(m.index + 1));
+    const dash = '숫자 앞에 있어 줄표(-)가 깨진 것으로 보입니다. (예: 국가기록원 대전분원-8811) 원래 자료를 확인하세요.';
+    for (const m of t.matchAll(/(?<=[가-힣\d)\]」』])\?(?=\d)|(?<=[가-힣\d)\]」』] )\?(?= ?\d)/g)) add(p, m.index, m.index + 1, 'maybe', '깨진 줄표', '-', dash);
+    for (const m of t.matchAll(/？/g)){ const left = t.slice(0, m.index), right = t.slice(m.index + 1);
+      if (/[가-힣\d)\]」』] ?$/.test(left) && /^ ?\d/.test(right) && !(/^ /.test(right) && /(까|요|나|가|니|냐|지|죠)$/.test(left))){ add(p, m.index, m.index + 1, 'maybe', '깨진 줄표', '-', dash); continue; }
+      const ask = /(까|요|나|가|니|냐|지|죠)$/.test(t.slice(0, m.index)) && !/^[가-힣]/.test(t.slice(m.index + 1));
       add(p, m.index, m.index + 1, 'maybe', ask ? '전각 물음표' : '깨진 기호', ask ? '?' : '', ask ? '폭이 넓은 물음표(전각)입니다. 보통 물음표로 바꾸는 것이 좋습니다.' : '폭이 넓은 물음표(전각)입니다. 다른 기호가 복사·변환 중에 깨진 자국일 수 있으니 원래 자료를 확인하세요.'); }
     for (const m of t.matchAll(/(?<=[가-힣)\]」』])\?(?=[가-힣])|\?{2,}/g)) add(p, m.index, m.index + m[0].length, 'maybe', '깨진 기호', '', '글 가운데에 물음표가 있습니다. 가운뎃점(·) 같은 기호가 깨진 자국일 수 있으니 원래 자료를 확인하세요.');
     for (const m of t.matchAll(/[\uFFFD\u200B-\u200F\uFEFF\u00AD]|\p{Co}/gu)) if (!/\p{Co}/u.test(m[0]) || t.slice(0, m.index).trim()) // 글머리에 쓴 한글 전용 기호는 그대로 둔다
@@ -19696,7 +19700,7 @@ const root = h => /사전|비슷|의심|직접/.test(h.kind) && /^[가-힣]+$/.t
 const isMark = t => !!t && !/[\p{L}\p{N}\s]/u.test(t);
 const face = t => [...t].map(c => /[\p{Co}\p{Cf}\p{Cc}\uFFFD]/u.test(c) ? `[특수기호 ${c.codePointAt(0).toString(16).toUpperCase()}]` : c).join('');
 function twins(h){ // 문서 안의 같은 말. 한글 낱말이면 조사만 다른 것도 찾는다 (크레아티린이, 크레아티린은)
-  if (h.kind === '깨진 기호' || h.kind === '전각 물음표') return cur.hits.filter(x => x.text === h.text && x.kind === h.kind && cur.list[x.p].loc);
+  if (/^(깨진 기호|깨진 줄표|전각 물음표)$/.test(h.kind)) return cur.hits.filter(x => x.text === h.text && x.kind === h.kind && cur.list[x.p].loc);
   const a = root(h), out = [], word = /^[가-힣]+$/.test(h.text);
   cur.list.forEach((q, p) => { if (!q.loc) return;
     if (word) for (const m of q.text.matchAll(/[가-힣]+/g)){ if (m[0] === h.text || /사전|비슷|의심|직접/.test(h.kind) && a.length > 1 && m[0].startsWith(a) && (m[0] === a || TAIL.test(m[0].slice(a.length)))) out.push({p, s: m.index, e: m.index + m[0].length, text: m[0]}); }

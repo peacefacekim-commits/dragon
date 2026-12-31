@@ -178,7 +178,7 @@ const root = h => /사전|비슷|의심|직접/.test(h.kind) && /^[가-힣]+$/.t
 const isMark = t => !!t && !/[\p{L}\p{N}\s]/u.test(t);
 const face = t => [...t].map(c => /[\p{Co}\p{Cf}\p{Cc}\uFFFD]/u.test(c) ? `[특수기호 ${c.codePointAt(0).toString(16).toUpperCase()}]` : c).join('');
 function twins(h){ // 문서 안의 같은 말. 한글 낱말이면 조사만 다른 것도 찾는다 (크레아티린이, 크레아티린은)
-  if (h.kind === '깨진 기호' || h.kind === '전각 물음표') return cur.hits.filter(x => x.text === h.text && x.kind === h.kind && cur.list[x.p].loc);
+  if (/^(깨진 기호|깨진 줄표|전각 물음표)$/.test(h.kind)) return cur.hits.filter(x => x.text === h.text && x.kind === h.kind && cur.list[x.p].loc);
   const a = root(h), out = [], word = /^[가-힣]+$/.test(h.text);
   cur.list.forEach((q, p) => { if (!q.loc) return;
     if (word) for (const m of q.text.matchAll(/[가-힣]+/g)){ if (m[0] === h.text || /사전|비슷|의심|직접/.test(h.kind) && a.length > 1 && m[0].startsWith(a) && (m[0] === a || TAIL.test(m[0].slice(a.length)))) out.push({p, s: m.index, e: m.index + m[0].length, text: m[0]}); }
