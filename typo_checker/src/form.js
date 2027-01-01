@@ -93,20 +93,21 @@ async function openHwpx(u){
 const open = async u => u[0] === 0xD0 ? openHwp(u) : openHwpx(u);
 
 /* ── 문단 구분 ── */
-const NUM = [[/^\d+\.$/, /^\d+\.(?!\d)/], [/^\d+\)$/, /^\d+\)/], [/^\(\d+\)$/, /^\(\d+\)/], [/^[가-하]\.$/, /^[가나다라마바사아자차카타파하]\./], [/^[가-하]\)$/, /^[가나다라마바사아자차카타파하]\)/],
+const NUM = [[/^\d+\.$/, /^\d{1,2}\.(?!\d|\s+\d{1,2}\.(?:\s|\(|$))/], [/^\d+\)$/, /^\d+\)/], [/^\(\d+\)$/, /^\(\d+\)/], [/^[가-하]\.$/, /^[가나다라마바사아자차카타파하]\./], [/^[가-하]\)$/, /^[가나다라마바사아자차카타파하]\)/],
   [/^\([가-하]\)$/, /^\([가나다라마바사아자차카타파하]\)/], [/^[①-⑳]$/, /^[①-⑳]/], [/^[㉮-㉻]$/, /^[㉮-㉻]/], [/^[Ⅰ-Ⅻ]\.?$/, /^[Ⅰ-Ⅻ]/]];
 function hasMark(text, mark){
   if (mark === '(단위)') return /^\([^()]*단위\s*[:：][^()]*\)?$/.test(text);
   const n = NUM.find(([m]) => m.test(mark)); if (n) return n[1].test(text);
   if (!text.startsWith(mark)) return false; const next = text.slice(mark.length, mark.length + 1);
-  if (/^[\p{L}\p{N}]$/u.test(mark)) return next === ' '; // ㅇ, o 등 글자는 뒤에 빈칸이 있어야 기호
+  if (/^[\p{L}\p{N}]$/u.test(mark)) return !next || next === ' '; // ㅇ, o 등 글자는 뒤에 빈칸이 있어야 기호
+  if (next === mark) return false; // ○○팀 같은 자리표시
   return !(mark === '-' && /[\d.\-]/.test(next)); // -5%, --- 제외
 }
-function classify(d, form, over = {}){
-  let title = form.title; const marks = form.rules.filter(r => !r.fixed).flatMap(r => r.marks.split(/\s+/).filter(Boolean).map(m => [m, r.id]));
+function classify(d, form, over = {}, blank){ // blank: 기호만 있고 글이 없는 문단도 나눈다(빈 양식)
+  let title = form.title, front = true; const marks = form.rules.filter(r => !r.fixed).flatMap(r => r.marks.split(/\s+/).filter(Boolean).map(m => [m, r.id]));
   return d.list.map((p, i) => { const text = (p.bullet ? p.bullet + ' ' : '') + p.text.replace(/[\s\u3000]+/g, ' ').trim(); let id = 'keep';
-    if (p.text.trim() && p.where !== 'skip'){ const hit = marks.find(([m]) => hasMark(text, m));
-      if (title && !hit && text.length <= 60) id = 'title'; else if (p.where === 'table') id = form.table && hit ? hit[1] : 'table'; else id = hit ? hit[1] : 'body'; title = false; }
+    if ((p.text.trim() || blank && p.bullet) && p.where !== 'skip'){ const hit = marks.find(([m]) => hasMark(text, m)); if (hit && p.where === 'body') front = false;
+      if (title && !hit && text.length <= 60) id = 'title'; else if (p.where === 'table') id = form.table && hit ? hit[1] : 'table'; else id = hit ? hit[1] : front && /CENTER|RIGHT/.test(d.para(p.para).align) ? 'keep' : 'body'; title = false; } // 첫 항목 앞의 가운데·오른쪽 글은 표지의 날짜·부서명
     return over[i] || id; });
 }
 function smallRuns(d, p, bold, form, size){ // size: 맞출 크기. 그보다 작지 않으면 작은 글씨가 아니다
@@ -122,10 +123,11 @@ async function apply(u, form, over, only){ // only: 문단 번호 → 맞출 항
   for (const k in PAGE) if (has(form.page[k])) d.setMargin(k, Math.round(form.page[k] * MM));
   const bytes = await d.bytes(); if (JSON.stringify((await open(bytes)).list.map(p => p.text)) !== before) throw Error('글자 내용이 달라져 적용하지 않았습니다.'); return {bytes, n};
 }
-function extract(d, form){ // 기준 문서에서 구분별로 가장 많이 쓰인 값을 양식으로
-  const cls = classify(d, form), out = structuredClone(form), found = [], top = m => [...m].sort((a, b) => b[1] - a[1])[0];
+function extract(d, form, blank){ // 기준 문서에서 구분별로 가장 많이 쓰인 값을 양식으로
+  const cls = classify(d, form, {}, blank), out = structuredClone(form), found = [], top = m => [...m].sort((a, b) => b[1] - a[1])[0];
+  const typed = p => blank && !p.text.replace(HEAD, '').trim() ? p.runs.slice(-1) : null; // 기호 뒤가 비었으면 거기에 글을 칠 때의 모양(끝 글자 모양)
   for (const r of out.rules){ const tally = {}, count = (o, w) => { for (const k in o) if (has(o[k])){ const m = tally[k] ??= new Map(); m.set(o[k], (m.get(o[k]) || 0) + w); } };
-    d.list.forEach((p, i) => { if (cls[i] !== r.id) return; count(d.para(p.para), 1); const small = smallRuns(d, p, true, form); for (const x of p.runs) if (x.text.trim() && !small.has(x)) count(d.char(x.id), x.text.trim().length); });
+    d.list.forEach((p, i) => { if (cls[i] !== r.id) return; count(d.para(p.para), 1); const end = typed(p), small = smallRuns(d, p, true, form); if (end) for (const x of end) count(d.char(x.id), 1); else for (const x of p.runs) if (x.text.trim() && !small.has(x)) count(d.char(x.id), x.text.trim().length); });
     if (!Object.keys(tally).length) continue; found.push(r.name); if (r.id === 'table'){ if (tally.font) r.font = top(tally.font)[0]; continue; } // 칸마다 크기·정렬이 달라 글꼴만 맞춘다
     for (const k in tally) r[k] = top(tally[k])[0]; if (tally.bold?.size > 1){ const [v, w] = top(tally.bold); r.bold = v === 'on' && w / [...tally.bold.values()].reduce((a, b) => a + b) >= .9 ? 'on' : ''; } }
   for (const k in PAGE) if (has(d.margin(k))) out.page[k] = Math.round(d.margin(k) / MM * 10) / 10;
@@ -135,17 +137,24 @@ function extract(d, form){ // 기준 문서에서 구분별로 가장 많이 쓰
 /* ── 서로 다른 곳 찾기: 같은 구분끼리 비교한다 ── */
 const CHAR = ['font', 'size', 'bold', 'ratio', 'spacing'], ONE = /^[○◯◦ㅇo\-–―·※*□■❏❑▶]$/;
 const HEAD = /^([\s\u3000]*)([○◯◦ㅇo\-–―·※*□■❏❑▶]|\d+[.)]|\(\d+\)|[가-하][.)]|\([가-하]\)|[①-⑳㉮-㉻]|[Ⅰ-Ⅻ]\.?)([\s\u3000]*)/;
-function headOf(p, t){ // 문단 앞머리 → {k: 앞 빈칸·기호·뒤 빈칸, m, one}. 견줄 수 없으면 null
+function headOf(p, t, blank){ // 문단 앞머리 → {k: 앞 빈칸·기호·뒤 빈칸, m, one}. 견줄 수 없으면 null
   if (p.where !== 'body' || p.bullet || t === null || /^[\s\u3000]*\S{0,4}[ \u3000]*\u00a0/.test(p.text)) return null; // 탭·고정폭 빈칸으로 띄운 줄은 글자로 고칠 수 없다
-  const m = HEAD.exec(t); if (!m || !m[0].trim() || m[0].length === t.length) return null; const one = ONE.test(m[2]); return {k: m[1] + '\n' + (one ? m[2] : '') + '\n' + m[3], m, one};
+  const m = HEAD.exec(t); if (!m || !m[0].trim() || m[0].length === t.length && !blank) return null; const one = ONE.test(m[2]), gap = m[0].length === t.length ? ' ' : m[3]; return {k: m[1] + '\n' + (one ? m[2] : '') + '\n' + gap, m, one};
 }
 const most = (h, one) => [...h].filter(x => !!x[0].split('\n')[1] === one).sort((a, b) => b[1] - a[1])[0]?.[0];
 const MORE = [['□ 항목', '□ ■ ❏ ❑'], ['▶ 항목', '▶ ▷ ►'], ['◇ 항목', '◇ ◆'], ['가. 항목', '가.'], ['1) 항목', '1)'], ['가) 항목', '가)'], ['(1) 항목', '(1)'], ['(가) 항목', '(가)'], ['① 항목', '①'], ['☞ 참고', '☞']];
 function learn(d, base){ // 참조할 문서 → 양식. 그 문서에 있는 구분은 그 모양대로, 없는 구분은 원래대로 둔다
   const from = structuredClone(base), used = new Set(from.rules.flatMap(r => (r.marks || '').split(/\s+/))), body = d.list.filter(p => p.where === 'body' && p.text.trim()).map(p => (p.bullet ? p.bullet + ' ' : '') + p.text.replace(/[\s\u3000]+/g, ' ').trim());
   MORE.forEach(([name, marks], i) => { const ms = marks.split(' '); if (!ms.some(m => used.has(m)) && body.some(t => ms.some(m => hasMark(t, m)))) from.rules.splice(-3, 0, rule('m' + i, name, marks, '', '', '', '', {ratio: '', spacing: ''})); });
-  for (const r of from.rules) for (const [k] of COLS) r[k] = ''; const {form, found} = extract(d, from), cls = classify(d, form), heads = {};
-  for (const r of form.rules){ const h = new Map(), n = new Map(); d.list.forEach((p, i) => { if (cls[i] !== r.id) return; const v = d.para(p.para).indent; n.set(v, (n.get(v) || 0) + 1); const x = !r.fixed && headOf(p, p.text); if (x) h.set(x.k, (h.get(x.k) || 0) + 1); });
+  for (const r of from.rules) for (const [k] of COLS) r[k] = ''; const first = d.list.find(p => p.where !== 'skip' && p.text.trim()), tops = p => Math.max(0, ...p.runs.filter(x => x.text.trim()).map(x => d.size(x.id)));
+  if (first && first.text.trim().length <= 60){ const t = (first.bullet || '') + first.text.trim(), marked = from.rules.some(r => !r.fixed && r.marks.split(/\s+/).some(m => m && hasMark(t.replace(/[\s\u3000]+/g, ' '), m))), rest = d.list.filter(p => p !== first && p.where === 'body' && p.text.trim()).map(tops).sort((a, b) => a - b);
+    from.title = !marked && (!rest.length || d.para(first.para).align === 'CENTER' || tops(first) > rest[rest.length >> 1] * 1.15); } // 맨 위의 크거나 가운데에 둔 줄은 제목
+  const {form, found} = extract(d, from, true), cls = classify(d, form, {}, true), heads = {}, by = id => form.rules.find(r => r.id === id);
+  const plain = (where, from) => { const n = new Map(); d.list.forEach((p, i) => { if (i < from || p.where !== where || p.text.trim() || p.bullet || !p.runs.length) return; const k = p.runs.at(-1).id + '|' + p.para, v = n.get(k) || n.set(k, {n: 0, p}).get(k); v.n++; }); const v = [...n.values()].sort((a, b) => b.n - a.n)[0]; return v && {...d.char(v.p.runs.at(-1).id), ...d.para(v.p.para)}; }; // 글 없는 줄의 모양
+  const start = cls.findIndex((c, i) => d.list[i].where === 'body' && /^[rm]\d/.test(c));
+  if (start >= 0 && !['r4', 'r5', 'r6', 'body'].some(id => found.includes(by(id)?.name))){ const v = plain('body', start); if (v) for (const id of ['r4', 'r5', 'r6', 'r7', 'body']) if (by(id) && !found.includes(by(id).name)){ for (const k of ['font', 'size', 'ratio', 'spacing', 'line']) if (has(v[k])) by(id)[k] = v[k]; found.push(by(id).name); } } // 제목 아래를 비워 둔 양식: 비워 둔 줄의 모양으로 쓴다
+  if (!has(by('table').font)){ const v = plain('table', 0); if (v?.font){ by('table').font = v.font; found.push(by('table').name); } }
+  for (const r of form.rules){ const h = new Map(), n = new Map(); d.list.forEach((p, i) => { if (cls[i] !== r.id) return; const v = d.para(p.para).indent; n.set(v, (n.get(v) || 0) + 1); const x = !r.fixed && headOf(p, p.text, true); if (x) h.set(x.k, (h.get(x.k) || 0) + 1); });
     const all = [...n.values()].reduce((a, b) => a + b, 0); if (Math.max(0, ...n.values()) < all * .9) r.indent = ''; // 첫 줄은 글 길이에 맞춰 저마다 준 값이면 따르지 않는다
     if (h.size) heads[r.id] = [most(h, true), most(h, false)].filter(Boolean); }
   form.heads = heads; return {form, found};
