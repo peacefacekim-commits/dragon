@@ -19973,7 +19973,11 @@ function learn(d, base){ // 참조할 문서 → 양식. 그 문서에 있는 �
   for (const r of form.rules){ const h = new Map(), n = new Map(); d.list.forEach((p, i) => { if (cls[i] !== r.id) return; const v = d.para(p.para).indent; n.set(v, (n.get(v) || 0) + 1); const x = !r.fixed && headOf(p, p.text, true); if (x) h.set(x.k, (h.get(x.k) || 0) + 1); });
     const all = [...n.values()].reduce((a, b) => a + b, 0); if (Math.max(0, ...n.values()) < all * .9) r.indent = ''; // 첫 줄은 글 길이에 맞춰 저마다 준 값이면 따르지 않는다
     if (h.size) heads[r.id] = [most(h, true), most(h, false)].filter(Boolean); }
-  form.heads = heads; return {form, found};
+  // 한두 줄뿐이거나 글이 없는 항목은 그 줄에만 있던 값일 수 있다: 자간은 다른 항목과 같은 값만, 첫 줄 0·기호 너비를 넘는 내어쓰기·‘보통’ 굵기는 따르라는 뜻으로 보지 않는다
+  const weak = form.rules.filter(r => { const ps = d.list.filter((p, i) => cls[i] === r.id); return ps.length && (ps.length <= 2 || ps.every(p => !p.text.replace(HEAD, '').trim())); }), notes = [], sp = new Map(); for (const r of form.rules) if (has(r.spacing)) sp.set(r.spacing, (sp.get(r.spacing) || 0) + 1);
+  const usual = [...sp].sort((a, b) => b[1] - a[1] || Math.abs(a[0]) - Math.abs(b[0]))[0]?.[0];
+  for (const r of weak){ if (has(r.spacing) && r.spacing !== usual){ notes.push(`${r.name} 자간 ${r.spacing}% → ${usual}%`); r.spacing = usual; } const lead = Math.max(4, ...(heads[r.id] || []).map(h => h.replace(/\n/g, '').length + 1)); if (r.indent === 0 || Math.abs(r.indent) > lead * (r.size || 15)) r.indent = ''; if (r.bold === 'off' && !base.rules.find(x => x.id === r.id)?.bold) r.bold = ''; }
+  form.heads = heads; return {form, found, notes};
 }
 function odd(d, form, over, textOf){ // → {found: [{i, id, key, now, to}], tally: 구분|항목 → 값마다 문단 수}
   const cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])), found = [], heads = new Map(), mine = [], tally = new Map();
@@ -20361,13 +20365,14 @@ async function tidy(o){
   const n = f.steps.length, pages = f.pages.length, made = []; let hard = 0;
   const add = (list, st) => { if (!list.length) return; const step = Object.assign([...list], {from: st.name, to: st.note, fmt: true, why: st.why}); for (const e of step) edit(f.doc, e); f.steps.push(step); made.push(step); };
   const tell = async t => { say(`문서를 정리하는 중입니다… ${t}`); await new Promise(r => setTimeout(r)); };
+  const clean = () => rebuild(f, f.steps); // 줄여 보고 되돌린 흔적이 줄 위치에 남아 저장본과 어긋나므로 새로 연 문서에 적용한다
   const batch = go => { f.doc.beginBatch(); try { go(); } finally { f.doc.endBatch(); } Object.assign(f, layout(f.doc)); };
   try {
     if (o.top){ const r = await plannedTops(f); batch(() => { for (const st of r) add(st, st); }); }
-    if (o.tail){ await tell('자간'); const r = tidyTails(f, o.max, o.limit); hard += r.hard; batch(() => { for (const e of r.ops) add([e], e); }); }
-    if (o.page){ await tell('쪽 분량'); const r = tidyPages(f, o.line); hard += r.hard; batch(() => { for (const st of r.ops) add(st, st); }); }
+    if (o.tail){ await tell('자간'); const r = tidyTails(f, o.max, o.limit); hard += r.hard; clean(); batch(() => { for (const e of r.ops) add([e], e); }); }
+    if (o.page){ await tell('쪽 분량'); const r = tidyPages(f, o.line); hard += r.hard; clean(); batch(() => { for (const st of r.ops) add(st, st); }); }
     if (o.top) { const from = {sec: 0, p: 2}; for (let k = 0; k < 200; k++){ await tell('쪽 첫머리'); const st = await looseTop(f, from); if (!st) break; f.doc.beginBatch(); try { add(st, st); } finally { f.doc.endBatch(); } f.stale = true; } if (f.stale){ Object.assign(f, layout(f.doc)); f.stale = false; } }
-    if (o.head){ await tell('쪽 끝 제목'); const r = tidyHeads(f); batch(() => { for (const e of r) add([e], e); }); }
+    if (o.head){ await tell('쪽 끝 제목'); const r = tidyHeads(f); clean(); batch(() => { for (const e of r) add([e], e); }); }
   } catch (e) { console.error(e); f.stale = false; rebuild(f, f.steps.slice(0, n)); refresh(f); return say('문서를 정리하지 못했습니다. 원래대로 두었습니다.', true); }
   sel = null; refresh(f); say(made.length ? `정리함: ${made.length}건${f.pages.length < pages ? ` · ${pages}쪽 → ${f.pages.length}쪽` : ''}${hard ? ` · 무리해서 줄여야 해 그대로 둔 곳 ${hard}` : ''}` : hard ? `정한 범위 안에서는 당길 수 없는 곳이 ${hard}곳 있어 그대로 두었습니다.` : '정리할 곳이 없습니다.');
   if (made.length || o.top && unsettled(f).length) tidyList(f, o.top);
@@ -20600,7 +20605,7 @@ $('#fSave').onclick = () => { const a = el('a', {href: URL.createObjectURL(new B
 $('#fLoad').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { form = Form.check(J(await f.text())); for (const x of files) x.over = {}; drawForm(); formChanged(); note('양식을 불러왔습니다.'); } catch (x) { note(x instanceof SyntaxError ? '양식 파일을 읽을 수 없습니다.' : x.message, true); } };
 $('#fRef').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; await lock(async () => { note('양식을 읽는 중입니다…'); await wait(); let u;
   try { u = new Uint8Array(await f.arrayBuffer()); const r = Form.learn(await Form.open(u), Form.PRESETS.week.form()); if (!r.found.length) return note('올린 문서에서 글이 있는 문단을 찾지 못했습니다.', true); form = r.form; form.name = f.name.replace(/\.hwpx?$/i, ''); for (const x of files) x.over = {}; oddBase = 'form'; oddPick.clear(); drawForm(); formChanged();
-    note(`양식을 읽었습니다. ‘서식 맞추기’를 누르면 이 양식대로 바꿉니다. 양식에 없는 항목(${form.rules.filter(x => x.id !== 'title' && !r.found.includes(x.name)).map(x => x.name).join(', ') || '없음'})은 원래대로 둡니다.`); }
+    note(`양식을 읽었습니다. ‘서식 맞추기’를 누르면 이 양식대로 바꿉니다. 양식에 없는 항목(${form.rules.filter(x => x.id !== 'title' && !r.found.includes(x.name)).map(x => x.name).join(', ') || '없음'})은 원래대로 둡니다.${r.notes.length ? ` 줄을 맞추려고 그 줄만 좁힌 자간으로 보여 바꿔 읽은 곳: ${r.notes.join(', ')}.` : ''}`); }
   catch (x) { console.error(x); note(`양식을 읽지 못했습니다: ${u ? whyNot(u) : '파일에 접근할 수 없습니다'}. 쓰던 양식은 그대로입니다.`, true); } }); };
 $('#fonts').append(...Form.FONTS.map(value => el('option', {value})));
 window.onbeforeunload = e => { if (files.some(f => (f.steps.length || f.past.length) && f.saved !== mark(f))) e.preventDefault(); };

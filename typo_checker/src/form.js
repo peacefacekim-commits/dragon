@@ -157,7 +157,11 @@ function learn(d, base){ // 참조할 문서 → 양식. 그 문서에 있는 �
   for (const r of form.rules){ const h = new Map(), n = new Map(); d.list.forEach((p, i) => { if (cls[i] !== r.id) return; const v = d.para(p.para).indent; n.set(v, (n.get(v) || 0) + 1); const x = !r.fixed && headOf(p, p.text, true); if (x) h.set(x.k, (h.get(x.k) || 0) + 1); });
     const all = [...n.values()].reduce((a, b) => a + b, 0); if (Math.max(0, ...n.values()) < all * .9) r.indent = ''; // 첫 줄은 글 길이에 맞춰 저마다 준 값이면 따르지 않는다
     if (h.size) heads[r.id] = [most(h, true), most(h, false)].filter(Boolean); }
-  form.heads = heads; return {form, found};
+  // 한두 줄뿐이거나 글이 없는 항목은 그 줄에만 있던 값일 수 있다: 자간은 다른 항목과 같은 값만, 첫 줄 0·기호 너비를 넘는 내어쓰기·‘보통’ 굵기는 따르라는 뜻으로 보지 않는다
+  const weak = form.rules.filter(r => { const ps = d.list.filter((p, i) => cls[i] === r.id); return ps.length && (ps.length <= 2 || ps.every(p => !p.text.replace(HEAD, '').trim())); }), notes = [], sp = new Map(); for (const r of form.rules) if (has(r.spacing)) sp.set(r.spacing, (sp.get(r.spacing) || 0) + 1);
+  const usual = [...sp].sort((a, b) => b[1] - a[1] || Math.abs(a[0]) - Math.abs(b[0]))[0]?.[0];
+  for (const r of weak){ if (has(r.spacing) && r.spacing !== usual){ notes.push(`${r.name} 자간 ${r.spacing}% → ${usual}%`); r.spacing = usual; } const lead = Math.max(4, ...(heads[r.id] || []).map(h => h.replace(/\n/g, '').length + 1)); if (r.indent === 0 || Math.abs(r.indent) > lead * (r.size || 15)) r.indent = ''; if (r.bold === 'off' && !base.rules.find(x => x.id === r.id)?.bold) r.bold = ''; }
+  form.heads = heads; return {form, found, notes};
 }
 function odd(d, form, over, textOf){ // → {found: [{i, id, key, now, to}], tally: 구분|항목 → 값마다 문단 수}
   const cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])), found = [], heads = new Map(), mine = [], tally = new Map();
