@@ -38,6 +38,7 @@ input.file{position:absolute;width:1px;height:1px;opacity:0}
 .hit.odd:hover{background:#8e44ad40}
 .hit.on{background:#ffe60088;outline:3px solid var(--accent);z-index:2}
 aside{background:#fff;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#bOut{display:grid;grid-template-columns:3fr 2fr;gap:14px}#bOut[hidden]{display:none}#bView{max-height:58vh;overflow:auto;border:1px solid var(--line);background:#dfe3ea;padding:8px}#bView img{display:block;width:100%;background:#fff;margin-bottom:8px}#bLeft{max-height:38vh;overflow:auto}#bLeft label{display:block;padding:3px 0}
 #detail{padding:14px;border-bottom:1px solid var(--line);min-height:190px;overflow-wrap:anywhere}
 #detail{max-height:72%;overflow:auto;flex:none}
 #detail .w{font-size:18px;font-weight:700;margin:2px 0}
@@ -59,8 +60,8 @@ dialog{border:1px solid var(--line);border-radius:8px;padding:18px;width:min(440
 #bulkList{max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:6px;margin-bottom:10px}
 #bulkList label{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid #edf0f4;cursor:pointer}
 textarea{width:100%;font:inherit;padding:8px;margin-bottom:10px;border:1px solid var(--line);border-radius:6px}
-#formBox{width:min(1180px,95vw);max-height:92vh}
-#formBox .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+#formBox,#blankBox{width:min(1180px,95vw);max-height:92vh}
+#formBox .bar,#blankBox .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 #formBox details{border-top:1px solid var(--line);padding:9px 0}
 #formBox summary{cursor:pointer;font-weight:700}
 #formBox .scroll{overflow:auto;max-height:44vh;border:1px solid var(--line)}
@@ -89,7 +90,7 @@ header h1{font-size:16px}
   <label class="chk maybe"><input type="checkbox" id="showMaybe" checked>확인 필요 <span id="nMaybe">0</span></label>
   <span id="msg" role="status"></span>
   <span class="gap"></span>
-  <button id="odd" title="같은 항목인데 글꼴·크기·간격·기호가 다른 곳을 찾습니다">다른 곳 찾기</button><button id="look">서식 통일</button><button id="tidy">문서 정리</button>
+  <button id="odd" title="같은 항목인데 글꼴·크기·간격·기호가 다른 곳을 찾습니다">다른 곳 찾기</button><button id="look">서식 통일</button><button id="blank" title="주간보고를 올리면 같은 모양의 빈 양식을 만듭니다">빈 양식 만들기</button><button id="tidy">문서 정리</button>
   <button id="diff" disabled title="무엇이 바뀌었는지 화면에만 표시합니다">바뀐 곳 보기</button><button id="undo" disabled>되돌리기</button><button id="save" class="btn main" disabled>수정본 저장</button>
   <button id="prev" title="이전 (↑)" disabled>◀ 이전</button><button id="next" title="다음 (↓)" disabled>다음 ▶</button>
   <button id="out" aria-label="축소">−</button><button id="fit">맞춤</button><button id="in" aria-label="확대">＋</button>
@@ -105,6 +106,10 @@ header h1{font-size:16px}
   <p><label><input type="checkbox" id="tHead" checked> 쪽 끝에 제목만 남으면 다음 쪽으로 넘기기</label></p>
   <p><label><input type="checkbox" id="tTop" checked> 쪽마다 맨 윗줄에서 시작하기</label><br><span class="sub">쪽 맨 위의 빈 줄을 지우고, 빈 줄(엔터)로 밀어 둔 쪽은 쪽 나눔으로 바꿔 앞쪽 분량이 달라져도 밀리지 않게 함</span></p>
   <button id="tidyGo" class="btn main">정리하기</button> <button id="tidyClose">닫기</button></dialog>
+<dialog id="blankBox"><b>빈 양식 만들기</b> <span class="sub">보고서를 올리면 글은 비우고 제목·기호·글꼴·간격·표 틀만 남긴 양식(HWPX)을 만듭니다. 올린 보고서는 바뀌지 않습니다.</span>
+  <div class="bar"><label class="btn main">보고서 올리기<input class="file" id="bPick" type="file" accept=".hwpx,.hwp"></label><button id="bCur">지금 연 문서로 만들기</button><span id="bMsg" role="status" class="sub"></span></div>
+  <div id="bOut" hidden><div id="bView"></div><div><p class="sub" id="bInfo"></p><b>양식에 남은 글</b><div class="sub">이름처럼 남기면 안 되는 글은 체크를 풀어 지우세요. <button id="bNone">모두 지우기</button> <button id="bAll">모두 남기기</button></div><div id="bLeft"></div></div></div>
+  <div class="bar"><button id="bSave" class="btn main" hidden>빈 양식 저장</button><button id="bUse" hidden>이 양식을 서식 통일 기준으로 쓰기</button><button id="bClose">닫기</button></div></dialog>
 <dialog id="formBox"><b>서식 통일</b> <span class="sub">글꼴·크기·굵기·자간·줄 간격을 양식에 맞춥니다. 글 내용과 고친 오기는 그대로 두며, 되돌릴 수 있습니다.</span>
   <div class="bar"><label class="btn main" id="fRefBtn">참조할 양식 파일 올리기<input class="file" id="fRef" type="file" accept=".hwpx,.hwp"></label><span class="sub">잘 된 주간업무 보고(HWP·HWPX)를 올리면 그 문서의 글꼴·크기·간격·기호·쪽 여백에 맞춥니다. 제목과 기호만 있는 <b>빈 양식</b>도 됩니다. 한 번 올리면 이 PC에 기억합니다.</span></div><div class="bar" id="fPresets" role="radiogroup" aria-label="양식"></div><p class="sub" id="fInfo"></p>
   <div class="bar"><label><input type="checkbox" id="fTidy" checked> 이어서 문서 정리까지 하기</label><label id="fAllBox"><input type="checkbox" id="fAll"> 열린 문서 모두에 적용</label></div>
@@ -19885,14 +19890,14 @@ async function openHwpx(u){
     const runs = kids(p, 'run').map(e => ({text: kids(e, 't').map(inner).join(''), id: e.getAttribute('charPrIDRef'), set(n){ this.id = n; e.setAttribute('charPrIDRef', n); }})); let where = 'body';
     for (let a = p.parentElement; a; a = a.parentElement){ if (/^(header|footer|footNote|endNote|drawText|hiddenComment)$/.test(a.localName)){ where = 'skip'; break; } if (a.localName === 'tc') where = 'table'; }
     const id = p.getAttribute('paraPrIDRef'), h = paras.get(id) && kid(paras.get(id), 'heading'), b = h?.getAttribute('type') === 'BULLET' && bullets.get(h.getAttribute('idRef'));
-    return {sec, top, deep, runs, where, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }); });
+    return {sec, top, deep, runs, where, el: p, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }); });
   const fonts = face => { if (!fontAt.has(face)){ const ids = {}; for (const g of all(head.dom, 'fontface')){ const fs = kids(g, 'font'); let f = fs.find(x => x.getAttribute('face') === face);
     if (!f){ f = head.dom.createElementNS(NS.hh, 'hh:font'); for (const [k, v] of [['id', Math.max(-1, ...fs.map(x => +x.getAttribute('id'))) + 1], ['face', face], ['type', HFT.test(face) ? 'HFT' : 'TTF'], ['isEmbedded', 0]]) f.setAttribute(k, v); g.append(f); g.setAttribute('fontCnt', fs.length + 1); }
     ids[g.getAttribute('lang').toLowerCase()] = f.getAttribute('id'); } fontAt.set(face, ids); } return fontAt.get(face); };
   const derive = (kind, map, id, r, fix) => { const k = kind + id + '|' + r.id; if (made.has(k)) return made.get(k); const src = map.get(id); if (!src) return id; const c = src.cloneNode(true); fix(c); let out = id;
     if (!c.isEqualNode(src)){ out = String(Math.max(...[...map.keys()].map(Number)) + 1); c.setAttribute('id', out); src.parentElement.append(c); src.parentElement.setAttribute('itemCnt', src.parentElement.children.length); map.set(out, c); } made.set(k, out); return out; };
   const margins = secs.flatMap(s => all(s.dom, 'pagePr')).map(p => kid(p, 'margin')).filter(Boolean);
-  return {list,
+  return {list, x: {zip, head, secs},
     size: id => +chars.get(id)?.getAttribute('height') || 0,
     char(id){ const c = chars.get(id); if (!c) return {}; const v = n => kid(c, n)?.getAttribute('hangul'), f = hangul.get(v('fontRef')); return {font: f ? f.getAttribute('face') : '', size: c.getAttribute('height') / 100, bold: kid(c, 'bold') ? 'on' : 'off', ratio: +(v('ratio') ?? 100), spacing: +(v('spacing') ?? 0)}; },
     para(id){ const p = paras.get(id); if (!p) return {}; const o = {align: kid(p, 'align')?.getAttribute('horizontal') || ''}, m = all(p, 'margin')[0], l = all(p, 'lineSpacing')[0];
@@ -20030,7 +20035,78 @@ function check(f){
   if (f.heads && typeof f.heads === 'object'){ o.heads = {}; f.rules.forEach((r, i) => { const h = f.heads[r.id]; if (Array.isArray(h)) o.heads[o.rules[i].id] = h.filter(x => /^[ \t\u3000]{0,40}\n.?\n[ \t\u3000]{0,20}$/.test(x)); }); } if (f.name) o.name = s(f.name);
   return o;
 }
-return {odd, learn, open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
+return {odd, learn, headOf, HEAD, open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
+})();
+</script>
+<script>// 빈 양식 만들기: 보고서에서 구분마다 대표 문단을 하나씩 골라 글만 비운다. HWPX만 다룬다(HWP는 먼저 HWPX로 바꿔서 넣는다).
+Form.blank = (() => {
+'use strict';
+const {has, COLS} = Form, raw = typeof Saver !== 'undefined' ? Saver.raw : require('./save.js').raw;
+const kids = (e, n) => [...e.children].filter(c => c.localName === n), all = (e, n) => [...e.getElementsByTagNameNS('*', n)], SPACE = /^(tab|nbSpace|fwSpace|lineBreak)$/;
+const size = n => n.nodeType === 3 ? n.data.length : 1, NUMBER = /^[\s\d,.%()△▲+\-–:/]*$/, WORD = /[\p{L}]/u, deep = e => all(e, 't').map(t => t.textContent).join('');
+const swap = (e, f) => { for (const t of all(e, 't')) for (const n of t.childNodes) if (n.nodeType === 3) n.data = f(n.data); }, wipe = e => swap(e, () => ''), digits = e => swap(e, s => s.replace(/\d/g, ' '));
+function clean(e){ // 줄 위치, 구역 정보, 메모·각주·누름틀·책갈피·변경 기록, 그림 설명(파일 경로가 들어 있다)을 뺀다
+  for (const n of ['linesegarray', 'secPr', 'shapeComment']) for (const x of all(e, n)) n === 'shapeComment' ? x.textContent = '' : x.remove();
+  for (const x of all(e, 'ctrl')) if (![...x.children].some(c => /^(header|footer|pageNum|newNum|pageHiding)$/.test(c.localName))) x.remove();
+  for (const t of all(e, 't')) for (const n of [...t.childNodes]) if (n.nodeType === 4) n.replaceWith(n.data); else if (n.nodeType === 1 && !SPACE.test(n.localName)) n.replaceWith(...n.childNodes);
+  return e;
+}
+function cut(e, n, id){ // 앞 n글자(기호)만 남기고, 이어서 글을 칠 자리에 본문 글자 모양을 둔다
+  for (const r of kids(e, 'run')){ for (const c of [...r.children]) if (c.localName !== 't') c.remove(); else for (const x of [...c.childNodes]){ const k = size(x); if (n <= 0) x.remove(); else if (k > n) x.data = x.data.slice(0, n); n -= k; } if (!kids(r, 't').some(t => t.childNodes.length)) r.remove(); }
+  const ns = e.namespaceURI, pre = e.prefix ? e.prefix + ':' : '', r = e.ownerDocument.createElementNS(ns, pre + 'run'); r.setAttribute('charPrIDRef', id); r.append(e.ownerDocument.createElementNS(ns, pre + 't')); e.append(r);
+  let seen = false; swap(e, s => s.replace(/\d+/g, () => seen ? '' : (seen = true, '1')).replace(/[가-하](?=[.)])/, '가').replace(/[①-⑳]/, '①').replace(/[㉮-㉻]/, '㉮')); return e;
+}
+function cells(tbl, front){ // 숫자가 나오기 전 줄과 왼쪽 이름 칸은 두고 나머지 칸을 비운다
+  const rows = kids(tbl, 'tr').map(r => kids(r, 'tc')), num = c => /\d/.test(deep(c)) && NUMBER.test(deep(c)), start = rows.findIndex(r => r.some(num)); if (start < 0 && !front) return false;
+  rows.forEach((r, y) => { const at = r.findIndex(num); r.forEach((c, x) => { const t = deep(c).trim(); if (front && start < 0){ if (t.length > 40) wipe(c); else digits(c); } else if (y >= start && (at < 0 ? x > 0 : x >= at) || num(c) || t.length > 40) wipe(c); }); }); return true;
+}
+return async function blank(u, base, out = new Set()){ // out: 지울 글. → {bytes, form, used, left, diff}
+  const d = await Form.open(u), {form} = Form.learn(d, base), cls = Form.classify(d, form), {zip, head, secs} = d.x, by = new Map(form.rules.map(r => [r.id, r])), list = d.list.map((p, i) => ({p, c: cls[i]})).filter(({p}) => !p.deep);
+  const TOP = ['r0', 'r1', 'r2'], isItem = c => by.has(c) && !by.get(c).fixed && !TOP.includes(c) && c !== 'r3', start = list.findIndex(x => TOP.includes(x.c) || isItem(x.c));
+  if (start < 0 || !list.some(x => isItem(x.c))) throw Object.assign(Error('1. ○ - 같은 기호로 나눈 항목을 찾지 못해 빈 양식을 만들 수 없습니다.'), {plain: true});
+  const main = p => p.runs.reduce((a, b) => b.text.trim().length > a.text.trim().length ? b : a), lead = p => p.bullet ? 0 : (Form.HEAD.exec(p.text) || /^[\s\u3000]*\S[\s\u3000]*/.exec(p.text) || [''])[0].length;
+  const looks = new Map(all(head.dom, 'charPr').map(c => [c.getAttribute('id'), [c.getAttribute('textColor'), c.getAttribute('shadeColor'), kids(c, 'underline')[0]?.getAttribute('type'), kids(c, 'strikeout')[0]?.getAttribute('shape'), kids(c, 'italic').length].join()])), paint = p => looks.get(main(p).id); // 색·밑줄
+  const usual = id => { const n = new Map(); for (const x of list) if (x.c === id) n.set(paint(x.p), (n.get(paint(x.p)) || 0) + 1); return [...n].sort((a, b) => b[1] - a[1])[0]?.[0]; };
+  const best = id => { const r = by.get(id), hs = form.heads[id], plain = usual(id); return list.filter(x => x.c === id).map(({p}) => { const v = {...d.char(main(p).id), ...d.para(p.para)}, h = Form.headOf(p, p.text, true); let bad = 0; for (const [k] of COLS) if (has(r[k]) && v[k] !== r[k]) bad++;
+    if (hs && h && !hs.includes(h.k)) bad++; if (paint(p) !== plain) bad += 20; if (!has(r.spacing) && v.spacing) bad += .5; if (!r.bold && v.bold === 'on') bad += .5; if (!has(r.indent) && v.indent) bad += .25; return {p, bad}; }).sort((a, b) => a.bad - b.bad)[0]?.p; };
+  const made = [], put = e => { clean(e); e.setAttribute('pageBreak', '0'); e.setAttribute('columnBreak', '0'); made.push(e); return e; }, used = [], note = id => { const n = by.get(id).name; if (!used.includes(n)) used.push(n); };
+  const empty = x => x && x.p.where === 'body' && !x.p.text.trim() && !x.p.bullet && !kids(x.p.el, 'run').some(r => [...r.children].some(c => !/^(t|secPr|ctrl)$/.test(c.localName))), after = p => { const x = list[list.findIndex(x => x.p === p) + 1]; if (empty(x)){ const e = put(x.p.el.cloneNode(true)); wipe(e); } };
+  const top = (p, id) => { const e = put(p.el.cloneNode(true)); note(id); if (id === 'r1') digits(e); else { let n = 0; swap(e, s => s.replace(/[^【】<>〈〉《》]/g, c => !n && !/\S/.test(c) ? c : n++ < 8 ? ' ' : '')); } after(p); };
+  // 첫 항목 앞(제목·부서명·결재란)은 모양을 살리되 숫자와 긴 글은 비운다
+  for (const {p, c} of list.slice(0, Math.min(start, 30))){ const e = put(p.el.cloneNode(true)), brk = p.el.getAttribute('pageBreak'); if (brk) e.setAttribute('pageBreak', brk); const ts = all(e, 'tbl'); if (ts.length) for (const t of ts) cells(t, true); else if (/@/.test(p.text) || p.text.trim().length > (c === 'body' ? 25 : 40) || c === 'body' && /[다요까]\s*[.?]?\s*$/.test(p.text)) wipe(e); else digits(e); }
+  const order = TOP.filter(id => by.has(id) && list.some(x => x.c === id)).sort((a, b) => list.findIndex(x => x.c === a) - list.findIndex(x => x.c === b)), cut1 = order.indexOf('r1'), late = id => id === 'r7' || by.get(id).marks.includes('☞');
+  const types = [...new Set(list.filter(x => isItem(x.c)).map(x => x.c))].sort((a, b) => late(a) - late(b));
+  const teams = list.flatMap((x, i) => x.c === 'r0' ? [i] : []), scope = order[0] === 'r0' && teams[1] ? list.slice(0, teams[1]) : list, seen = new Set(), chapters = scope.filter(x => { const k = x.p.text.replace(/[\s\d]/g, ''); return x.c === 'r1' && !seen.has(k) && seen.add(k); });
+  const body = first => { for (const id of types){ const p = best(id); note(id); cut(put(p.el.cloneNode(true)), lead(p), main(p).id); }
+    if (!first) return; const ti = list.findIndex(({p}, i) => i >= start && all(p.el, 'tbl').some(t => { const c = t.cloneNode(true); return cells(c); })); if (ti < 0) return;
+    if (by.has('r3') && list.some(x => x.c === 'r3')){ const p = best('r3'); digits(put(p.el.cloneNode(true))); note('r3'); }
+    const e = put(list[ti].p.el.cloneNode(true)); for (const r of kids(e, 'run')) for (const t of kids(r, 't')) t.replaceChildren(); for (const t of all(e, 'tbl')) cells(t) || wipe(t); used.push('표'); after(list[ti].p); };
+  for (const id of cut1 < 0 ? order : order.slice(0, cut1)) top(best(id), id);
+  if (cut1 < 0) body(true); else chapters.forEach((x, i) => { top(x.p, 'r1'); for (const id of order.slice(cut1 + 1)) top(best(id), id); body(!i); });
+  // 구역 정보(용지·여백)와 머리말·꼬리말·쪽 번호는 첫 문단에 모은다
+  const s0 = secs[0], root = s0.dom.documentElement, src = all(s0.dom, 'secPr')[0]?.parentElement;
+  if (src){ const r = src.cloneNode(true); for (const c of [...r.children]) if (c.localName !== 'secPr' && !(c.localName === 'ctrl' && kids(c, 'colPr').length)) c.remove();
+    const kinds = new Set(made.flatMap(e => all(e, 'ctrl')).map(c => c.firstElementChild.localName)); for (const c of all(s0.dom, 'ctrl')){ const k = c.firstElementChild?.localName; if (/^(header|footer|pageNum)$/.test(k) && !kinds.has(k)){ kinds.add(k); r.append(clean(c.cloneNode(true))); } } made[0].prepend(r); }
+  for (const e of kids(root, 'p')) e.remove(); made.forEach((e, i) => { e.setAttribute('id', i); root.append(e); });
+  // 남은 글: 고른 것은 지우고 나머지는 알려 준다
+  const left = [], own = p => kids(p, 'run').flatMap(r => kids(r, 't')); for (const p of all(root, 'p')){ const t = own(p).map(t => t.textContent).join('').trim(); if (!WORD.test(t.replace(/^\s*[ㅇo가][.)]?\s*$/, '').replace(/[Ⅰ-Ⅻ]/g, ''))) continue; if (!left.includes(t)) left.push(t); if (!out.has(t)) continue;
+    let keep = (/^\s*[Ⅰ-Ⅻ][\s.]*/.exec(own(p).map(t => t.textContent).join('')) || [''])[0].length; for (const x of own(p)) for (const n of x.childNodes) if (n.nodeType === 3){ const k = n.data.length; n.data = n.data.slice(0, Math.max(0, keep)); keep -= k; } }
+  // 숨은 정보: 글 뺀 나머지 구역, 안 쓰는 그림, 미리보기, 저장자·제목, 바꾼 이력
+  const text = async f => new TextDecoder().decode(await raw.unzip(f)), xml = async f => new DOMParser().parseFromString(await text(f), 'application/xml'), save = async (f, dom) => raw.rezip(f, new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>' + new XMLSerializer().serializeToString(dom.documentElement)));
+  for (const n of ['trackChanges', 'trackChangeAuthors']) for (const e of all(head.dom, n)) e.remove(); for (const e of all(head.dom, 'linkinfo')) e.setAttribute('path', ''); for (const e of all(head.dom, 'beginNum')) e.setAttribute('page', '1'); head.dom.documentElement.setAttribute('secCnt', '1');
+  const masters = new Set(all(root, 'masterPage').map(e => e.getAttribute('idRef'))), hpf = zip.find(f => f.name === 'Contents/content.hpf'), pack = hpf && await xml(hpf), parts = [root, head.dom.documentElement], keep = new Set(['mimetype', 'version.xml', 'settings.xml', 'META-INF/container.xml', 'META-INF/container.rdf', 'META-INF/manifest.xml', 'Preview/PrvText.txt', 'Contents/content.hpf', head.f.name, s0.f.name]);
+  const href = e => e.getAttribute('href').replace(/^\//, ''), goods = pack ? all(pack, 'item') : []; for (const e of goods) if (masters.has(e.getAttribute('id'))){ const f = zip.find(f => f.name === href(e) || f.name === 'Contents/' + href(e)); if (!f) continue; const m = await xml(f); clean(m.documentElement); wipe(m.documentElement); await save(f, m); parts.push(m.documentElement); keep.add(f.name); }
+  const refs = new Set(parts.flatMap(e => [e, ...e.getElementsByTagName('*')]).map(e => e.getAttribute('binaryItemIDRef')).filter(Boolean)); for (const f of zip) if (/^BinData\/./.test(f.name) && (goods.some(e => refs.has(e.getAttribute('id')) && href(e) === f.name) || refs.has(f.name.slice(8).replace(/\.[^.]*$/, '')))) keep.add(f.name);
+  const files = zip.filter(f => keep.has(f.name)), stays = n => files.some(f => f.name === n || f.name === 'Contents/' + n);
+  if (pack){ for (const e of goods) if (!stays(href(e))){ for (const r of all(pack, 'itemref')) if (r.getAttribute('idref') === e.getAttribute('id')) r.remove(); e.remove(); } for (const e of all(pack, 'title')) e.textContent = ''; for (const e of all(pack, 'meta')) if (!/^(content|language)$/i.test(e.getAttribute('name'))) e.textContent = ''; await save(hpf, pack); }
+  for (const f of files){ if (f.name === 'Preview/PrvText.txt') await raw.rezip(f, new TextEncoder().encode('빈 양식')); if (f.name === 'settings.xml'){ const s = await xml(f); for (const e of all(s, 'CaretPosition')) for (const k of ['listIDRef', 'paraIDRef', 'pos']) e.setAttribute(k, '0'); await save(f, s); }
+    if (f.name === 'META-INF/container.rdf'){ const r = await xml(f); for (const e of [...r.documentElement.children]){ const n = [e.getAttribute('rdf:about'), ...[...e.children].map(c => c.getAttribute('rdf:resource'))].find(x => /^Contents\//.test(x || '')); if (n && !stays(n)) e.remove(); } await save(f, r); } }
+  zip.splice(0, zip.length, ...files); secs.length = 1;
+  // 대표 문단이 가장 많이 쓴 값과 다르면 그 값으로 맞추고, 만든 양식을 다시 읽어 규칙이 같은지 본다
+  const {bytes} = await Form.apply(await d.bytes(), {...form, title: false, table: false, page: {}, rules: form.rules.filter(r => !r.fixed)}, {}), back = Form.learn(await Form.open(bytes), base).form, diff = [];
+  for (const r of form.rules){ if (r.fixed || !used.includes(r.name)) continue; const q = back.rules.find(x => x.id === r.id); for (const [k, n] of COLS) if (has(r[k]) && k !== 'indent' && q?.[k] !== r[k] && !(k === 'bold' && r.bold === 'off')) diff.push(`${r.name} ${n} ${r[k]}→${q?.[k] ?? '없음'}`); }
+  return {bytes, form, used, left, diff};
+};
 })();
 </script>
 <script>
@@ -20609,6 +20685,29 @@ $('#fRef').onchange = async e => { const f = e.target.files[0]; e.target.value =
   catch (x) { console.error(x); note(`양식을 읽지 못했습니다: ${u ? whyNot(u) : '파일에 접근할 수 없습니다'}. 쓰던 양식은 그대로입니다.`, true); } }); };
 $('#fonts').append(...Form.FONTS.map(value => el('option', {value})));
 window.onbeforeunload = e => { if (files.some(f => (f.steps.length || f.past.length) && f.saved !== mark(f))) e.preventDefault(); };
+/* ── 빈 양식 만들기 ── */
+let blankOf = null; // {name, bytes(HWPX), out: 지울 글, r: 결과}
+const blankNote = (t, bad) => { $('#bMsg').textContent = t; $('#bMsg').className = bad ? 'sure' : 'sub'; };
+async function makeBlank(name, u){
+  blankNote('빈 양식을 만드는 중입니다…'); await wait(); let ok = false;
+  try { await (engine ??= start()); if (!blankOf || u){ let bytes = u; if (u[0] === 0xD0) bytes = (await toHwpx(u))[0]; else if (u[0] !== 0x50) throw Error(); blankOf = {name, bytes, out: new Set(), left: null}; }
+    const b = blankOf, r = b.r = await Form.blank(b.bytes, Form.PRESETS.week.form(), b.out); b.left ??= r.left; drawBlank(); ok = true; blankNote('');
+  } catch (e) { console.warn(e); blankOf = null; blankNote(e.plain || e.convert ? e.message : u ? `만들지 못했습니다: ${whyNot(u)}.` : '만들지 못했습니다.', true); }
+  $('#bOut').hidden = $('#bSave').hidden = $('#bUse').hidden = !ok;
+}
+function drawBlank(){
+  const b = blankOf, doc = new RHWP.HwpDocument(b.r.bytes), v = $('#bView'), top = v.scrollTop; for (const i of v.querySelectorAll('img')) URL.revokeObjectURL(i.src);
+  try { v.replaceChildren(...Array.from({length: Math.min(doc.pageCount(), 10)}, (_, n) => el('img', {alt: `빈 양식 ${n + 1}쪽`, src: URL.createObjectURL(new Blob([doc.renderPageSvg(n)], {type: 'image/svg+xml'}))}))); } finally { doc.free(); } v.scrollTop = top;
+  $('#bInfo').textContent = `넣은 항목: ${b.r.used.join(', ')}. ${b.r.diff.length ? `이 양식을 다시 올리면 조금 다르게 읽히는 값: ${b.r.diff.join(', ')}` : '보고서에서 가장 많이 쓴 모양과 같은지 확인했습니다.'}`;
+  $('#bLeft').replaceChildren(...b.left.length ? b.left.map(t => el('label', {}, el('input', {type: 'checkbox', checked: !b.out.has(t), onchange(){ this.checked ? b.out.delete(t) : b.out.add(t); lock(() => makeBlank()); }}), ' ' + t)) : ['남은 글이 없습니다.']);
+}
+$('#blank').onclick = () => { blankNote(''); blankOf = null; $('#bOut').hidden = $('#bSave').hidden = $('#bUse').hidden = true; $('#bCur').hidden = !cur; $('#blankBox').showModal(); };
+$('#bPick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) lock(async () => { let u; try { u = new Uint8Array(await f.arrayBuffer()); } catch { return blankNote('파일에 접근할 수 없습니다.', true); } await makeBlank(f.name, u); }); };
+$('#bCur').onclick = () => lock(() => makeBlank(cur.name, cur.bytes));
+$('#bSave').onclick = () => { const a = el('a', {href: URL.createObjectURL(new Blob([blankOf.r.bytes], {type: 'application/octet-stream'})), download: blankOf.name.replace(/\.hwpx?$/i, '') + '_빈양식.hwpx'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); blankNote(`저장함: ${a.download}`); };
+$('#bUse').onclick = () => lock(async () => { form = structuredClone(blankOf.r.form); form.name = blankOf.name.replace(/\.hwpx?$/i, '') + ' 빈양식'; for (const x of files) x.over = {}; oddBase = 'form'; oddPick.clear(); drawForm(); formChanged(); blankNote('기준으로 정했습니다. 고칠 문서를 열고 ‘서식 통일’을 누르세요.'); });
+$('#bNone').onclick = () => { blankOf.out = new Set(blankOf.left); lock(() => makeBlank()); }; $('#bAll').onclick = () => { blankOf.out.clear(); lock(() => makeBlank()); };
+$('#bClose').onclick = () => $('#blankBox').close();
 $('#pick').onchange = e => { const l = [...e.target.files]; e.target.value = ''; lock(() => openFiles(l)); };
 document.ondragover = e => { e.preventDefault(); $('#view').classList.add('over'); };
 document.ondragleave = e => { if (!e.relatedTarget) $('#view').classList.remove('over'); };

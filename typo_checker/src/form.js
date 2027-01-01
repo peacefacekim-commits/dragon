@@ -69,14 +69,14 @@ async function openHwpx(u){
     const runs = kids(p, 'run').map(e => ({text: kids(e, 't').map(inner).join(''), id: e.getAttribute('charPrIDRef'), set(n){ this.id = n; e.setAttribute('charPrIDRef', n); }})); let where = 'body';
     for (let a = p.parentElement; a; a = a.parentElement){ if (/^(header|footer|footNote|endNote|drawText|hiddenComment)$/.test(a.localName)){ where = 'skip'; break; } if (a.localName === 'tc') where = 'table'; }
     const id = p.getAttribute('paraPrIDRef'), h = paras.get(id) && kid(paras.get(id), 'heading'), b = h?.getAttribute('type') === 'BULLET' && bullets.get(h.getAttribute('idRef'));
-    return {sec, top, deep, runs, where, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }); });
+    return {sec, top, deep, runs, where, el: p, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }); });
   const fonts = face => { if (!fontAt.has(face)){ const ids = {}; for (const g of all(head.dom, 'fontface')){ const fs = kids(g, 'font'); let f = fs.find(x => x.getAttribute('face') === face);
     if (!f){ f = head.dom.createElementNS(NS.hh, 'hh:font'); for (const [k, v] of [['id', Math.max(-1, ...fs.map(x => +x.getAttribute('id'))) + 1], ['face', face], ['type', HFT.test(face) ? 'HFT' : 'TTF'], ['isEmbedded', 0]]) f.setAttribute(k, v); g.append(f); g.setAttribute('fontCnt', fs.length + 1); }
     ids[g.getAttribute('lang').toLowerCase()] = f.getAttribute('id'); } fontAt.set(face, ids); } return fontAt.get(face); };
   const derive = (kind, map, id, r, fix) => { const k = kind + id + '|' + r.id; if (made.has(k)) return made.get(k); const src = map.get(id); if (!src) return id; const c = src.cloneNode(true); fix(c); let out = id;
     if (!c.isEqualNode(src)){ out = String(Math.max(...[...map.keys()].map(Number)) + 1); c.setAttribute('id', out); src.parentElement.append(c); src.parentElement.setAttribute('itemCnt', src.parentElement.children.length); map.set(out, c); } made.set(k, out); return out; };
   const margins = secs.flatMap(s => all(s.dom, 'pagePr')).map(p => kid(p, 'margin')).filter(Boolean);
-  return {list,
+  return {list, x: {zip, head, secs},
     size: id => +chars.get(id)?.getAttribute('height') || 0,
     char(id){ const c = chars.get(id); if (!c) return {}; const v = n => kid(c, n)?.getAttribute('hangul'), f = hangul.get(v('fontRef')); return {font: f ? f.getAttribute('face') : '', size: c.getAttribute('height') / 100, bold: kid(c, 'bold') ? 'on' : 'off', ratio: +(v('ratio') ?? 100), spacing: +(v('spacing') ?? 0)}; },
     para(id){ const p = paras.get(id); if (!p) return {}; const o = {align: kid(p, 'align')?.getAttribute('horizontal') || ''}, m = all(p, 'margin')[0], l = all(p, 'lineSpacing')[0];
@@ -214,5 +214,5 @@ function check(f){
   if (f.heads && typeof f.heads === 'object'){ o.heads = {}; f.rules.forEach((r, i) => { const h = f.heads[r.id]; if (Array.isArray(h)) o.heads[o.rules[i].id] = h.filter(x => /^[ \t\u3000]{0,40}\n.?\n[ \t\u3000]{0,20}$/.test(x)); }); } if (f.name) o.name = s(f.name);
   return o;
 }
-return {odd, learn, open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
+return {odd, learn, headOf, HEAD, open, classify, smallRuns, apply, extract, check, rule, has, PRESETS, PAGE, COLS, ALIGNS, BOLD, FONTS};
 })();
