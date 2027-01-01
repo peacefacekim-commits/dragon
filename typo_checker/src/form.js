@@ -29,7 +29,7 @@ function openHwp(u){
         if (c){ c.data = c.data.slice(); const cd = dv(c.data); for (let p = 0; p + 8 <= c.data.length; p += 8) runs.push({at: cd.getUint32(p, true), text: '', id: cd.getUint32(p + 4, true), set(n){ this.id = n; cd.setUint32(p + 4, n, true); }}); }
         if (t && runs.length){ const w = units(t.data); let q = 0; for (let x = 0; x < w.length;){ const ch = w[x], big = ch < 32 && LONG.test(ch); while (runs[q + 1] && runs[q + 1].at <= x) q++; runs[q].text += ch >= 32 ? String.fromCharCode(ch) : ch === 9 || ch === 10 || ch === 30 || ch === 31 ? '\u00a0' : ''; x += big ? 8 : 1; } }
         const pd = paras[id] && dv(paras[id].data), b = pd && (pd.getUint32(0, true) >>> 23 & 3) === 3 && bullets[pd.getUint16(30, true) - 1];
-        list.push({sec, top, deep: r.level > 0, runs, text: runs.map(x => x.text).join(''), para: id, set(n){ this.para = n; v.setUint16(8, n, true); }, bullet: b && b.data.length >= 14 ? String.fromCharCode(dv(b.data).getUint16(12, true)) : '',
+        list.push({sec, top, deep: r.level > 0, runs, bare: !t || units(t.data).every(c => c >= 32 || c === 13) && !runs.some(x => x.text.trim()), text: runs.map(x => x.text).join(''), para: id, set(n){ this.para = n; v.setUint16(8, n, true); }, bullet: b && b.data.length >= 14 ? String.fromCharCode(dv(b.data).getUint16(12, true)) : '',
           where: ctrls.some(x => SKIP.test(x.id)) ? 'skip' : ctrls.some(x => x.id === 'tbl ' && x.cells) ? 'table' : 'body'}); }
     }
   }
@@ -69,7 +69,7 @@ async function openHwpx(u){
     const runs = kids(p, 'run').map(e => ({text: kids(e, 't').map(inner).join(''), id: e.getAttribute('charPrIDRef'), set(n){ this.id = n; e.setAttribute('charPrIDRef', n); }})); let where = 'body';
     for (let a = p.parentElement; a; a = a.parentElement){ if (/^(header|footer|footNote|endNote|drawText|hiddenComment)$/.test(a.localName)){ where = 'skip'; break; } if (a.localName === 'tc') where = 'table'; }
     const id = p.getAttribute('paraPrIDRef'), h = paras.get(id) && kid(paras.get(id), 'heading'), b = h?.getAttribute('type') === 'BULLET' && bullets.get(h.getAttribute('idRef'));
-    return {sec, top, deep, runs, where, el: p, text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }); });
+    return {sec, top, deep, runs, where, el: p, bare: !runs.some(r => r.text.trim()) && kids(p, 'run').every(r => [...r.children].every(c => c.localName === 't')), text: runs.map(r => r.text).join(''), para: id, set(n){ this.para = n; p.setAttribute('paraPrIDRef', n); }, bullet: b ? b.getAttribute('char') || '' : ''}; }); });
   const fonts = face => { if (!fontAt.has(face)){ const ids = {}; for (const g of all(head.dom, 'fontface')){ const fs = kids(g, 'font'); let f = fs.find(x => x.getAttribute('face') === face);
     if (!f){ f = head.dom.createElementNS(NS.hh, 'hh:font'); for (const [k, v] of [['id', Math.max(-1, ...fs.map(x => +x.getAttribute('id'))) + 1], ['face', face], ['type', HFT.test(face) ? 'HFT' : 'TTF'], ['isEmbedded', 0]]) f.setAttribute(k, v); g.append(f); g.setAttribute('fontCnt', fs.length + 1); }
     ids[g.getAttribute('lang').toLowerCase()] = f.getAttribute('id'); } fontAt.set(face, ids); } return fontAt.get(face); };
@@ -119,7 +119,12 @@ function smallRuns(d, p, bold, form, size){ // size: 맞출 크기. 그보다 �
 }
 async function apply(u, form, over, only){ // only: 문단 번호 → 맞출 항목들. 없으면 전부 // → {bytes, n: 서식을 맞춘 문단 수}
   const d = await open(u), before = JSON.stringify(d.list.map(p => p.text)), cls = classify(d, form, over), rules = new Map(form.rules.map(r => [r.id, r])); let n = 0;
-  d.list.forEach((p, i) => { let r = rules.get(cls[i]); if (!r || only && !only.has(i)) return; n++; const small = smallRuns(d, p, r.bold === 'on', form, r.size); if (only){ const ks = [...only.get(i)].sort(), q = {...r, id: r.id + ks}; for (const [k] of COLS) if (!ks.includes(k)) q[k] = ''; r = q; } p.set(d.makePara(p.para, r)); for (const x of p.runs) if (!small.has(x)) x.set(d.makeChar(x.id, r)); });
+  const top = m => [...m].sort((a, b) => b[1] - a[1])[0]?.[0], tiny = new Map(); // 구분마다 괄호 속 작은 글씨에 가장 많이 쓴 크기
+  if (!only) d.list.forEach((p, i) => { const r = rules.get(cls[i]); if (!r || r.id === 'table') return; for (const x of smallRuns(d, p, r.bold === 'on', form, r.size)){ const m = tiny.get(r.id) || tiny.set(r.id, new Map()).get(r.id), z = d.size(x.id) / 100; m.set(z, (m.get(z) || 0) + 1); } });
+  if (!only && form.even){ const flat = d.list.map((p, i) => ({p, c: cls[i]})).filter(({p}) => !p.deep), gaps = new Map(), look = p => `${d.size(p.runs[0].id) / 100}|${d.para(p.para).line ?? ''}`; // 항목 사이에 한 줄 띄운 곳의 높이
+    flat.forEach(({p}, k) => { const q = flat[k + 1]; if (!p.bare || !p.runs.length || !k || !q || q.p.bare || flat[k - 1].p.bare || flat[k - 1].p.sec !== p.sec || !/^[rm]\d/.test(q.c)) return; gaps.has(q.c) ? gaps.get(q.c).push(p) : gaps.set(q.c, [p]); });
+    for (const [c, ps] of gaps){ const m = new Map(); for (const p of ps) m.set(look(p), (m.get(look(p)) || 0) + 1); const best = top(m), [size, line] = best.split('|').map(x => x === '' ? '' : +x), r = {...rule('gap' + c, '', '', '', size, '', line), ratio: '', spacing: ''}; for (const p of ps) if (look(p) !== best){ p.set(d.makePara(p.para, r)); for (const x of p.runs) x.set(d.makeChar(x.id, r)); } } }
+  d.list.forEach((p, i) => { let r = rules.get(cls[i]); if (!r || only && !only.has(i)) return; n++; const small = smallRuns(d, p, r.bold === 'on', form, r.size); if (only){ const ks = [...only.get(i)].sort(), q = {...r, id: r.id + ks}; for (const [k] of COLS) if (!ks.includes(k)) q[k] = ''; r = q; } p.set(d.makePara(p.para, r)); for (const x of p.runs) if (!small.has(x)) x.set(d.makeChar(x.id, r)); else if (!only && r.id !== 'table') x.set(d.makeChar(x.id, {...r, id: r.id + '작게', size: top(tiny.get(r.id) || []) ?? ''})); });
   for (const k in PAGE) if (has(form.page[k])) d.setMargin(k, Math.round(form.page[k] * MM));
   const bytes = await d.bytes(); if (JSON.stringify((await open(bytes)).list.map(p => p.text)) !== before) throw Error('글자 내용이 달라져 적용하지 않았습니다.'); return {bytes, n};
 }
@@ -129,7 +134,7 @@ function extract(d, form, blank){ // 기준 문서에서 구분별로 가장 많
   for (const r of out.rules){ const tally = {}, count = (o, w) => { for (const k in o) if (has(o[k])){ const m = tally[k] ??= new Map(); m.set(o[k], (m.get(o[k]) || 0) + w); } };
     d.list.forEach((p, i) => { if (cls[i] !== r.id) return; count(d.para(p.para), 1); const end = typed(p), small = smallRuns(d, p, true, form); if (end) for (const x of end) count(d.char(x.id), 1); else for (const x of p.runs) if (x.text.trim() && !small.has(x)) count(d.char(x.id), x.text.trim().length); });
     if (!Object.keys(tally).length) continue; found.push(r.name); if (r.id === 'table'){ if (tally.font) r.font = top(tally.font)[0]; continue; } // 칸마다 크기·정렬이 달라 글꼴만 맞춘다
-    for (const k in tally) r[k] = top(tally[k])[0]; if (tally.bold?.size > 1){ const [v, w] = top(tally.bold); r.bold = v === 'on' && w / [...tally.bold.values()].reduce((a, b) => a + b) >= .9 ? 'on' : ''; } }
+    for (const k in tally) r[k] = top(tally[k])[0]; if (tally.bold?.size > 1){ const [v, w] = top(tally.bold); r.bold = blank ? v : v === 'on' && w / [...tally.bold.values()].reduce((a, b) => a + b) >= .9 ? 'on' : ''; } }
   for (const k in PAGE) if (has(d.margin(k))) out.page[k] = Math.round(d.margin(k) / MM * 10) / 10;
   return {form: out, found};
 }
@@ -146,7 +151,7 @@ const MORE = [['□ 항목', '□ ■ ❏ ❑'], ['▶ 항목', '▶ ▷ ►'], 
 function learn(d, base){ // 참조할 문서 → 양식. 그 문서에 있는 구분은 그 모양대로, 없는 구분은 원래대로 둔다
   const from = structuredClone(base), used = new Set(from.rules.flatMap(r => (r.marks || '').split(/\s+/))), body = d.list.filter(p => p.where === 'body' && p.text.trim()).map(p => (p.bullet ? p.bullet + ' ' : '') + p.text.replace(/[\s\u3000]+/g, ' ').trim());
   MORE.forEach(([name, marks], i) => { const ms = marks.split(' '); if (!ms.some(m => used.has(m)) && body.some(t => ms.some(m => hasMark(t, m)))) from.rules.splice(-3, 0, rule('m' + i, name, marks, '', '', '', '', {ratio: '', spacing: ''})); });
-  for (const r of from.rules) for (const [k] of COLS) r[k] = ''; const first = d.list.find(p => p.where !== 'skip' && p.text.trim()), tops = p => Math.max(0, ...p.runs.filter(x => x.text.trim()).map(x => d.size(x.id)));
+  from.small = true; for (const r of from.rules) for (const [k] of COLS) r[k] = ''; const first = d.list.find(p => p.where !== 'skip' && p.text.trim()), tops = p => Math.max(0, ...p.runs.filter(x => x.text.trim()).map(x => d.size(x.id)));
   if (first && first.text.trim().length <= 60){ const t = (first.bullet || '') + first.text.trim(), marked = from.rules.some(r => !r.fixed && r.marks.split(/\s+/).some(m => m && hasMark(t.replace(/[\s\u3000]+/g, ' '), m))), rest = d.list.filter(p => p !== first && p.where === 'body' && p.text.trim()).map(tops).sort((a, b) => a - b);
     from.title = !marked && (!rest.length || d.para(first.para).align === 'CENTER' || tops(first) > rest[rest.length >> 1] * 1.15); } // 맨 위의 크거나 가운데에 둔 줄은 제목
   const {form, found} = extract(d, from, true), cls = classify(d, form, {}, true), heads = {}, by = id => form.rules.find(r => r.id === id);
@@ -157,10 +162,13 @@ function learn(d, base){ // 참조할 문서 → 양식. 그 문서에 있는 �
   for (const r of form.rules){ const h = new Map(), n = new Map(); d.list.forEach((p, i) => { if (cls[i] !== r.id) return; const v = d.para(p.para).indent; n.set(v, (n.get(v) || 0) + 1); const x = !r.fixed && headOf(p, p.text, true); if (x) h.set(x.k, (h.get(x.k) || 0) + 1); });
     const all = [...n.values()].reduce((a, b) => a + b, 0); if (Math.max(0, ...n.values()) < all * .9) r.indent = ''; // 첫 줄은 글 길이에 맞춰 저마다 준 값이면 따르지 않는다
     if (h.size) heads[r.id] = [most(h, true), most(h, false)].filter(Boolean); }
-  // 한두 줄뿐이거나 글이 없는 항목은 그 줄에만 있던 값일 수 있다: 자간은 다른 항목과 같은 값만, 첫 줄 0·기호 너비를 넘는 내어쓰기·‘보통’ 굵기는 따르라는 뜻으로 보지 않는다
+  // 한두 줄뿐이거나 글이 없는 항목은 그 줄에만 있던 값일 수 있다: 자간은 다른 항목과 같은 값만, 첫 줄 0과 기호 너비를 넘는 내어쓰기는 따르라는 뜻으로 보지 않는다
   const weak = form.rules.filter(r => { const ps = d.list.filter((p, i) => cls[i] === r.id); return ps.length && (ps.length <= 2 || ps.every(p => !p.text.replace(HEAD, '').trim())); }), notes = [], sp = new Map(); for (const r of form.rules) if (has(r.spacing)) sp.set(r.spacing, (sp.get(r.spacing) || 0) + 1);
   const usual = [...sp].sort((a, b) => b[1] - a[1] || Math.abs(a[0]) - Math.abs(b[0]))[0]?.[0];
-  for (const r of weak){ if (has(r.spacing) && r.spacing !== usual){ notes.push(`${r.name} 자간 ${r.spacing}% → ${usual}%`); r.spacing = usual; } const lead = Math.max(4, ...(heads[r.id] || []).map(h => h.replace(/\n/g, '').length + 1)); if (r.indent === 0 || Math.abs(r.indent) > lead * (r.size || 15)) r.indent = ''; if (r.bold === 'off' && !base.rules.find(x => x.id === r.id)?.bold) r.bold = ''; }
+  for (const r of weak){ if (has(r.spacing) && r.spacing !== usual){ notes.push(`${r.name} 자간 ${r.spacing}% → ${usual}%`); r.spacing = usual; } const lead = Math.max(4, ...(heads[r.id] || []).map(h => h.replace(/\n/g, '').length + 1)); if (r.indent === 0 || Math.abs(r.indent) > lead * (r.size || 15)) r.indent = ''; }
+  // 내어쓰기: 정한 값이 없으면 둘째 줄이 글 첫머리에 맞도록 앞 빈칸·기호 너비만큼(한글 1자, 빈칸·숫자 반 자), 기호 없는 구분은 0
+  for (const r of form.rules) if (!r.fixed && found.includes(r.name) && !r.indent){ const h = !/^r[0-3]$/.test(r.id) && heads[r.id]?.[0], [a, b, c] = h ? h.split('\n') : []; r.indent = h ? -Math.round([...a + (b || r.marks.split(/\s+/)[0]) + c].reduce((n, x) => n + (/[\x20-\x7e]/.test(x) ? .5 : 1), 0) * (r.size || 14) * 2) / 2 : 0; }
+  form.small = false; form.even = true;
   form.heads = heads; return {form, found, notes};
 }
 function odd(d, form, over, textOf){ // → {found: [{i, id, key, now, to}], tally: 구분|항목 → 값마다 문단 수}
@@ -181,20 +189,20 @@ const rule = (id, name, marks, font, size, bold, line, more) => ({id, name, mark
 const LINE = 150; // 기준 문서(5쪽)와 쪽수가 같게 유지되는 값
 const noPage = () => ({top: '', bottom: '', left: '', right: '', header: '', footer: ''});
 const PRESETS = {
-  week: {name: '주간업무 보고', info: '제33회 주간업무 점검회의 자료 기준 — Ⅰ. 헤드라인 16 · 1. 휴먼명조 15 굵게 · ○/- 휴먼명조 14 · ※ 중고딕 12 · 표 맑은 고딕', form: () => ({version: 1, title: false, table: false, small: true,
+  week: {name: '주간업무 보고', info: '제33회 주간업무 점검회의 자료 기준 — Ⅰ. 헤드라인 16 · 1. 휴먼명조 15 굵게 · ○/- 휴먼명조 14 · ※ 중고딕 12 · 표 맑은 고딕', form: () => ({version: 1, title: false, table: false, small: false, even: true,
     page: {top: 18, bottom: 10, left: 18, right: 18, header: 10.2, footer: 13.6}, rules: [
     rule('r0', '팀명 【 】', '【', '휴먼명조', 20, 'on', LINE, {align: 'LEFT'}),
     rule('r1', '장 제목', 'Ⅰ.', 'HY헤드라인M', 16, 'on', LINE),
     rule('r2', '<업무>', '< 〈', 'HY헤드라인M', 14, 'off', LINE),
     rule('r3', '단위 표시', '(단위)', '한양중고딕', 11, 'off', 110, {align: 'RIGHT'}),
     rule('r4', '1. 항목', '1.', '휴먼명조', 15, 'on', LINE),
-    rule('r5', '○ 항목', '○ ◯ ◦ ㅇ o', '휴먼명조', 14, '', LINE),
-    rule('r6', '- 항목', '- – ― ·', '휴먼명조', 14, '', LINE),
+    rule('r5', '○ 항목', '○ ◯ ◦ ㅇ o', '휴먼명조', 14, 'off', LINE),
+    rule('r6', '- 항목', '- – ― ·', '휴먼명조', 14, 'off', LINE),
     rule('r7', '※ 참고', '※ *', '한양중고딕', 12, 'off', LINE),
     rule('title', '제목', null, 'HY헤드라인M', 18, 'on', LINE, {align: 'CENTER'}),
     rule('body', '그 외 본문', null, '휴먼명조', 14, '', LINE),
     rule('table', '표 안', null, '맑은 고딕', '', '', '', {ratio: '', spacing: ''})]})},
-  general: {name: '일반 보고서', info: '흔히 쓰는 보고서 예시 — 제목 헤드라인 22 · □ 헤드라인 16 · ○/- 휴먼명조 15 · ※ 중고딕 13 (공식 양식 아님)', form: () => ({version: 1, title: true, table: false, small: true, page: noPage(), rules: [
+  general: {name: '일반 보고서', info: '흔히 쓰는 보고서 예시 — 제목 헤드라인 22 · □ 헤드라인 16 · ○/- 휴먼명조 15 · ※ 중고딕 13 (공식 양식 아님)', form: () => ({version: 1, title: true, table: false, small: false, even: true, page: noPage(), rules: [
     rule('title', '제목', null, 'HY헤드라인M', 22, 'off', 160, {align: 'CENTER'}),
     rule('r1', '장 제목', 'Ⅰ.', 'HY헤드라인M', 18, 'off', 160),
     rule('r2', '□ 항목', '□ ■ ❏ ❑', 'HY헤드라인M', 16, 'off', 160),
@@ -207,7 +215,7 @@ const PRESETS = {
 const FONTS = ['HY헤드라인M', '휴먼명조', '한양중고딕', '한양신명조', '맑은 고딕', '함초롬바탕', '함초롬돋움', '바탕', '돋움', '굴림', '궁서', '나눔고딕', '나눔명조', 'HY견고딕', 'HY울릉도M', 'KoPub돋움체 Medium', 'KoPub바탕체 Medium'];
 function check(f){
   if (!f || !Array.isArray(f.rules) || !['title', 'body', 'table'].every(id => f.rules.some(r => r.id === id))) throw Error('이 프로그램의 양식 파일이 아닙니다.');
-  const s = v => has(v) ? String(v).slice(0, 100) : '', num = (v, lo, hi) => has(v) && Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : '', o = {version: 1, title: !!f.title, table: !!f.table, small: f.small !== false, page: {}, rules: []};
+  const s = v => has(v) ? String(v).slice(0, 100) : '', num = (v, lo, hi) => has(v) && Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : '', o = {version: 1, title: !!f.title, table: !!f.table, small: f.small !== false, even: !!f.even, page: {}, rules: []};
   for (const k in PAGE) o.page[k] = num(f.page?.[k], 0, 200);
   f.rules.forEach((r, i) => { const fixed = ['title', 'body', 'table'].includes(r.id), q = {id: fixed ? r.id : 'r' + i, name: s(r.name), fixed, marks: fixed ? null : s(r.marks)};
     for (const [k, , lo, hi] of COLS) q[k] = lo === undefined ? s(r[k]) : num(r[k], lo, hi); if (!(q.bold in BOLD)) q.bold = ''; if (!(q.align in ALIGNS)) q.align = ''; o.rules.push(q); });
