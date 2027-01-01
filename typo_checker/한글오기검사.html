@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; img-src data: blob:">
-<title>한글 오기 검사·서식 통일</title>
+<title>오기 검사 · 주간보고 정리</title>
 <style>
 :root{--ink:#1b2430;--sub:#5b6675;--line:#d5dbe3;--accent:#1d4f91;--soft:#e8eff8;--sure:#c62828;--maybe:#b26a00}
 *{box-sizing:border-box}
@@ -77,31 +77,50 @@ header button,header .btn{padding:5px 8px}
 header{gap:7px 8px}
 .tidyRow select{padding:2px 4px;font-size:13px;max-width:100%}
 header h1{font-size:16px}
-[hidden]{display:none!important}
-@media(max-width:800px){body{grid-template:auto 1fr 42%/1fr}header{grid-column:1}aside{border-left:0;border-top:1px solid var(--line)}#detail{min-height:0}}
+[hidden],body:not([data-mode])>:is(header,#view,aside),body[data-mode]>#home,body[data-mode=typo] [data-in=week],body[data-mode=week] [data-in=typo]{display:none!important}
+#home{grid-column:1/3;grid-row:1/3;overflow:auto;padding:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center}
+#home h1{font-size:26px}#home>div{display:flex;flex-wrap:wrap;gap:20px;justify-content:center}
+#home button{width:min(380px,88vw);padding:26px 28px;border:2px solid var(--line);border-radius:10px;text-align:left;font-size:15px}
+#home button:hover{border-color:var(--accent)}#home button b{display:block;font-size:22px;color:var(--accent);margin-bottom:6px}
+#home ul{margin:10px 0 0;padding-left:18px;color:var(--sub)}
+#menu{display:flex;border:1px solid var(--accent);border-radius:6px;overflow:hidden}
+#menu button{border:0;border-radius:0;color:var(--accent);font-weight:700;padding:5px 12px}#menu button[aria-pressed=true]{background:var(--accent);color:#fff}
+body[data-mode=week]{grid-template-columns:1fr 400px}
+#steps{padding:4px 14px;border-bottom:3px solid var(--line);flex:none;max-height:56%;overflow:auto}
+#steps section{padding:9px 0;border-bottom:1px solid #edf0f4}#steps section:last-child{border:0}
+#steps h2{font-size:15px;margin:0 0 5px}#steps .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}#steps select{max-width:100%}
+body[data-mode=week] #detail{max-height:none;flex:1 1 auto;min-height:90px}body[data-mode=week] #list{flex:0 1 auto;max-height:26%}
+@media(max-width:800px){body,body[data-mode=week]{grid-template:auto 1fr 42%/1fr}#home{grid-column:1;grid-row:1/4;justify-content:start}header{grid-column:1}aside{border-left:0;border-top:1px solid var(--line)}#detail{min-height:0}}
 </style>
 </head>
 <body>
+<main id="home"><h1>무엇을 하시겠습니까?</h1><div>
+  <button data-go="typo"><b>오기 검사</b>문서에서 잘못 쓴 글자를 찾아 고칩니다.<ul><li>오타·띄어쓰기·깨진 기호 표시</li><li>눌러서 고치고 수정본으로 저장</li><li>보훈·의학 용어는 기억시켜 제외</li></ul></button>
+  <button data-go="week"><b>주간보고 정리</b>팀마다 조금씩 다른 서식을 하나로 맞춥니다.<ul><li>글꼴·크기·자간·줄 간격·기호 통일</li><li>우리 과 양식을 올려 그대로 맞춤</li><li>표 합계가 맞지 않는 곳 알림</li></ul></button></div>
+  <span class="sub" id="homeMsg" role="status">메뉴는 나중에 화면 위쪽에서 바꿀 수 있습니다. 파일은 이 PC 안에서만 다루며 원본은 바뀌지 않습니다.</span></main>
 <header>
-  <h1>오기 검사·서식 통일</h1>
-  <label class="btn main">파일 열기<input class="file" id="pick" type="file" accept=".hwp,.hwpx" multiple></label>
+  <div id="menu" role="group" aria-label="메뉴"><button data-go="typo">오기 검사</button><button data-go="week">주간보고 정리</button></div>
+  <label class="btn main" data-in="typo">파일 열기<input class="file" id="pick" type="file" accept=".hwp,.hwpx" multiple></label>
   <select id="docs" aria-label="문서 선택" hidden></select>
-  <label class="chk sure"><input type="checkbox" id="showSure" checked>오기 <span id="nSure">0</span></label>
-  <label class="chk maybe"><input type="checkbox" id="showMaybe" checked>확인 필요 <span id="nMaybe">0</span></label>
+  <label class="chk sure" data-in="typo"><input type="checkbox" id="showSure" checked>오기 <span id="nSure">0</span></label>
+  <label class="chk maybe" data-in="typo"><input type="checkbox" id="showMaybe" checked>확인 필요 <span id="nMaybe">0</span></label>
+  <button id="prev" data-in="typo" title="이전 (↑)" disabled>◀ 이전</button><button id="next" data-in="typo" title="다음 (↓)" disabled>다음 ▶</button>
   <span id="msg" role="status"></span>
   <span class="gap"></span>
-  <button id="odd" title="같은 항목인데 글꼴·크기·간격·기호가 다른 곳을 찾습니다">다른 곳 찾기</button><button id="look">서식 통일</button><button id="blank" title="주간보고를 올리면 같은 모양의 빈 양식을 만듭니다">빈 양식 만들기</button><button id="tidy">문서 정리</button>
-  <button id="diff" disabled title="무엇이 바뀌었는지 화면에만 표시합니다">바뀐 곳 보기</button><button id="undo" disabled>되돌리기</button><button id="save" class="btn main" disabled>수정본 저장</button>
-  <button id="prev" title="이전 (↑)" disabled>◀ 이전</button><button id="next" title="다음 (↓)" disabled>다음 ▶</button>
+  <button id="bulk" data-in="typo" disabled title="사전에 없는 말을 골라 한꺼번에 기억시킵니다">모르는 말 등록</button><button id="terms" data-in="typo">내 용어</button>
+  <button id="tidy" title="넘어간 줄·쪽 분량·쪽 첫머리를 정리합니다">문서 정리</button>
+  <button id="diff" disabled title="무엇이 바뀌었는지 화면에만 표시합니다">바뀐 곳 보기</button><button id="undo" disabled>되돌리기</button><button id="save" data-in="typo" class="btn main" disabled>수정본 저장</button>
   <button id="out" aria-label="축소">−</button><button id="fit">맞춤</button><button id="in" aria-label="확대">＋</button>
-  <button id="bulk" disabled title="모르는 말 한꺼번에 등록">한꺼번에 등록</button>
-  <button id="terms">내 용어</button>
   <button id="full">전체 화면</button>
 </header>
-<div id="view" tabindex="0"><div id="empty">HWP·HWPX 파일을 여기로 끌어 놓거나<br>왼쪽 위 ‘파일 열기’를 누르세요.<br><br>고친 문서는 ‘수정본 저장’을 눌러 새 파일로 받습니다.<br>파일은 이 PC 안에서만 다루며, 원본은 바뀌지 않습니다.</div></div>
-<aside><div id="detail"><span class="sub">표시된 곳을 누르면 설명이 나옵니다.</span></div><div id="list"></div></aside>
+<div id="view" tabindex="0"><div id="empty">HWP·HWPX 파일을 여기로 끌어 놓거나<br>‘파일 열기’를 누르세요.<br><br><span data-in="typo">색칠된 곳을 누르면 오른쪽에서 고칠 수 있습니다.</span><span data-in="week">팀별 파일을 여러 개 한꺼번에 열어도 됩니다.</span><br>고친 문서는 ‘수정본 저장’을 눌러 새 파일로 받습니다.<br>파일은 이 PC 안에서만 다루며, 원본은 바뀌지 않습니다.</div></div>
+<aside><div id="steps" data-in="week">
+  <section><h2>① 보고서 열기</h2><div class="bar"><button id="wPick">파일 열기</button><span class="sub" id="wDocs"></span></div></section>
+  <section><h2>② 맞출 양식 고르기</h2><div class="bar"><select id="wForm" aria-label="맞출 양식"></select><button id="wRef" title="잘 된 주간보고나 빈 양식(HWP·HWPX)을 올리면 그 모양에 맞춥니다">양식 올리기</button><button id="blank" title="주간보고를 올리면 같은 모양의 빈 양식을 만듭니다">빈 양식 만들기</button><button id="look" title="항목별 글꼴·크기와 문단 구분을 직접 고칩니다">자세히</button></div><div id="wMsg" class="sub"></div></section>
+  <section><h2>③ 맞추기</h2><div class="bar"><button id="wGo" class="btn main">서식 맞추기</button><button id="odd" title="고치기 전에, 같은 항목인데 서식이 다른 곳을 찾아 봅니다">다른 곳만 찾기</button><label id="wAllBox"><input type="checkbox" id="wAll"> 열린 문서 모두</label></div></section>
+  <section><h2>④ 확인하고 저장</h2><div class="sub" id="wSum"></div><div class="bar"><button id="wSave" class="btn main" disabled>수정본 저장</button></div></section></div><div id="detail"><span class="sub">표시된 곳을 누르면 설명이 나옵니다.</span></div><div id="list"></div></aside>
 <dialog id="tidyBox"><b>문서 정리</b><p class="sub">글 내용은 그대로 두고 자간·줄 간격·빈 줄만 손봅니다. 마음에 안 들면 되돌릴 수 있습니다.</p>
-  <p><label><input type="checkbox" id="tTail" checked> 몇 글자만 다음 줄로 넘어간 문단을 당기기</label><br><span class="sub">끝줄이 <select id="tMax"><option>2</option><option selected>4</option><option>6</option><option>8</option></select>글자 이하일 때, 자간은 <select id="tLimit"><option value="5">-5%</option><option value="8" selected>-8%</option><option value="12">-12%</option></select>까지만</span></p>
+  <p><label><input type="checkbox" id="tTail" checked> 몇 글자만 다음 줄로 넘어간 문단을 당기기</label><br><span class="sub"><span data-in="week">켜면 그 줄만 자간이 달라집니다. </span>끝줄이 <select id="tMax"><option>2</option><option selected>4</option><option>6</option><option>8</option></select>글자 이하일 때, 자간은 <select id="tLimit"><option value="5">-5%</option><option value="8" selected>-8%</option><option value="12">-12%</option></select>까지만</span></p>
   <p><label><input type="checkbox" id="tPage" checked> 몇 줄만 넘어간 쪽을 앞쪽으로 당기기</label><br><span class="sub">줄 간격은 <select id="tLine"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option></select>%p까지만 줄임</span></p>
   <p><label><input type="checkbox" id="tHead" checked> 쪽 끝에 제목만 남으면 다음 쪽으로 넘기기</label></p>
   <p><label><input type="checkbox" id="tTop" checked> 쪽마다 맨 윗줄에서 시작하기</label><br><span class="sub">쪽 맨 위의 빈 줄을 지우고, 빈 줄(엔터)로 밀어 둔 쪽은 쪽 나눔으로 바꿔 앞쪽 분량이 달라져도 밀리지 않게 함</span></p>
@@ -109,8 +128,8 @@ header h1{font-size:16px}
 <dialog id="blankBox"><b>빈 양식 만들기</b> <span class="sub">보고서를 올리면 글은 비우고 제목·기호·글꼴·간격·표 틀만 남긴 양식(HWPX)을 만듭니다. 올린 보고서는 바뀌지 않습니다.</span>
   <div class="bar"><label class="btn main">보고서 올리기<input class="file" id="bPick" type="file" accept=".hwpx,.hwp"></label><button id="bCur">지금 연 문서로 만들기</button><span id="bMsg" role="status" class="sub"></span></div>
   <div id="bOut" hidden><div id="bView"></div><div><p class="sub" id="bInfo"></p><b>양식에 남은 글</b><div class="sub">이름처럼 남기면 안 되는 글은 체크를 풀어 지우세요. <button id="bNone">모두 지우기</button> <button id="bAll">모두 남기기</button></div><div id="bLeft"></div></div></div>
-  <div class="bar"><button id="bSave" class="btn main" hidden>빈 양식 저장</button><button id="bUse" hidden>이 양식을 서식 통일 기준으로 쓰기</button><button id="bClose">닫기</button></div></dialog>
-<dialog id="formBox"><b>서식 통일</b> <span class="sub">글꼴·크기·굵기·자간·줄 간격을 양식에 맞춥니다. 글 내용과 고친 오기는 그대로 두며, 되돌릴 수 있습니다.</span>
+  <div class="bar"><button id="bSave" class="btn main" hidden>빈 양식 저장</button><button id="bUse" hidden>이 양식을 맞출 양식으로 쓰기</button><button id="bClose">닫기</button></div></dialog>
+<dialog id="formBox"><b>양식 자세히</b> <span class="sub">글꼴·크기·굵기·자간·줄 간격을 양식에 맞춥니다. 글 내용과 고친 오기는 그대로 두며, 되돌릴 수 있습니다.</span>
   <div class="bar"><label class="btn main" id="fRefBtn">참조할 양식 파일 올리기<input class="file" id="fRef" type="file" accept=".hwpx,.hwp"></label><span class="sub">잘 된 주간업무 보고(HWP·HWPX)를 올리면 그 문서의 글꼴·크기·간격·기호·쪽 여백에 맞춥니다. 제목과 기호만 있는 <b>빈 양식</b>도 됩니다. 한 번 올리면 이 PC에 기억합니다.</span></div><div class="bar" id="fPresets" role="radiogroup" aria-label="양식"></div><p class="sub" id="fInfo"></p>
   <div class="bar"><label><input type="checkbox" id="fTidy" checked> 이어서 쪽 첫머리·빈 줄도 정리하기 <span class="sub">(자간·줄 간격은 양식 그대로 둠)</span></label><label id="fAllBox"><input type="checkbox" id="fAll"> 열린 문서 모두에 적용</label></div>
   <div class="bar"><button id="fGo" class="btn main">서식 맞추기</button><button id="fHwpx" title="지금까지 고친 내용을 HWPX 파일로 받습니다">HWPX로 바꿔 저장</button><button id="fClose">닫기</button><span id="fMsg" role="status" class="sub"></span></div>
@@ -20409,11 +20428,13 @@ async function toHwpx(u){ // 엔진으로 바꾼 뒤 글자가 모두 그대로�
 let preset = 'week', mine = null, form = Form.PRESETS.week.form();
 const usePreset = p => { preset = p; form = p === 'mine' ? mine : Form.PRESETS[p].form(); }, keepForm = () => { try { localStorage.setItem('hwpxForm2', JSON.stringify({preset, mine})); } catch { } };
 try { const s = JSON.parse(localStorage.getItem('hwpxForm2')); if (s.mine) mine = Form.check(s.mine); if (s.preset in Form.PRESETS || mine) usePreset(s.preset in Form.PRESETS ? s.preset : 'mine'); } catch { }
-const note = (t, bad) => { $('#fMsg').textContent = t; $('#fMsg').className = bad ? 'sure' : 'sub'; };
+const note = (t, bad) => { for (const id of ['#fMsg', '#wMsg']){ $(id).textContent = t; $(id).className = bad ? 'sure' : 'sub'; } };
 function formChanged(){ mine = form; preset = 'mine'; keepForm(); drawPresets(); drawParas(); } // 고친 양식은 '내 양식'이 된다
+const pickForm = k => { usePreset(k); keepForm(); for (const f of files) f.over = {}; note(''); drawPresets(); drawForm(); drawParas(); };
 function drawPresets(){
   const list = Object.entries(Form.PRESETS).map(([k, p]) => [k, p.name]); if (mine) list.push(['mine', mine.name ? `참조 양식: ${mine.name}` : '내 양식']);
-  $('#fPresets').replaceChildren(...list.map(([k, name]) => el('label', {className: 'card'}, el('input', {type: 'radio', name: 'preset', checked: k === preset, onchange(){ usePreset(k); keepForm(); for (const f of files) f.over = {}; drawPresets(); drawForm(); drawParas(); }}), name)));
+  $('#fPresets').replaceChildren(...list.map(([k, name]) => el('label', {className: 'card'}, el('input', {type: 'radio', name: 'preset', checked: k === preset, onchange: () => pickForm(k)}), name)));
+  $('#wForm').replaceChildren(...list.map(([value, name]) => el('option', {value, textContent: name}))); $('#wForm').value = preset;
   $('#fInfo').textContent = preset === 'mine' ? (mine.name ? '올린 문서에서 읽은 모양 — ' : '직접 고친 양식 — ') + form.rules.filter(r => has(r.font) || has(r.size)).map(r => [r.name, r.font, has(r.size) && r.size + 'pt', r.bold === 'on' && '굵게', has(r.line) && r.line + '%'].filter(Boolean).join(' ')).join(' · ') : Form.PRESETS[preset].info;
 }
 const choose = (opts, val, on, label) => { const s = el('select', {ariaLabel: label}, ...Object.entries(opts).map(([value, t]) => el('option', {value, textContent: t}))); s.value = val; s.onchange = () => on(s.value); return s; };
@@ -20442,7 +20463,7 @@ async function fixHeads(f){ // 참조 양식의 기호·띄어쓰기를 따른�
 }
 async function runForm(){
   const list = $('#fAll').checked ? files.filter(f => !f.locked) : [cur], home = cur, bad = []; let n = 0, heads = 0, res = ''; if (cur.locked && !$('#fAll').checked) return note(`${cur.locked}라 여기서 고칠 수 없습니다.`, true);
-  $('#formBox').close(); for (const f of list){ say(`서식을 맞추는 중입니다… ${f.name}`); await wait();
+  if ($('#formBox').open) $('#formBox').close(); for (const f of list){ say(`서식을 맞추는 중입니다… ${f.name}`); await wait();
     try { n += await restyle(f, form); heads += await fixHeads(f); if ($('#fTidy').checked){ cur = f; refresh(f); show(f); await tidy({...tidyOpts(), tail: false, page: false}); res = $('#msg').textContent; } } catch (e) { console.error(e); bad.push(`${f.name}(${e.message || e})`); } }
   if (!$('#fTidy').checked) for (const f of list){ Object.assign(f, layout(f.doc)); check(f); } if (cur !== home || !$('#fTidy').checked) show(home); tidyList(home, $('#fTidy').checked && $('#tTop').checked); say([bad.length < list.length && (n || heads ? `서식 맞춤: ${list.length > 1 ? `문서 ${list.length - bad.length}개 · ` : ''}문단 ${n}개${heads ? ` · 기호·띄어쓰기 ${heads}곳` : ''}` : '양식과 다른 곳이 없습니다'), list.length === 1 && res, bad.length && `맞추지 못함: ${bad.join(', ')}`].filter(Boolean).join(' · '), bad.length > 0);
 }
@@ -20562,7 +20583,8 @@ function drop(f, keys, left){ // 저장할 수 없는 문단의 고침을 뺀다
 /* ── 상태 ── */
 let files = [], cur = null, sel = null, zoom = 0, ignored = new Set();
 try { ignored = new Set(JSON.parse(localStorage.getItem('hwpTypoIgnore')) || []); } catch { }
-const shown = () => cur ? cur.hits.filter(h => $(h.level === 'sure' ? '#showSure' : '#showMaybe').checked) : [];
+const weekly = () => document.body.dataset.mode === 'week'; // 주간보고 정리에서는 표 계산만 알린다
+const shown = () => cur ? cur.hits.filter(h => weekly() ? h.kind === '표 계산' : $(h.level === 'sure' ? '#showSure' : '#showMaybe').checked) : [];
 function sheets(f){ // 표마다 칸의 자리와 글을 모은다
   const tables = new Map(); f.list.forEach((p, i) => { const l = p.loc; if (!l?.path) return; const a = J(l.path), q = a.at(-1), k = [l.sec, l.para, JSON.stringify(a.slice(0, -1)), q.controlIndex].join('|'); if (!tables.has(k)) tables.set(k, {l, a, cells: new Map()}); const t = tables.get(k).cells; t.has(q.cellIndex) ? t.get(q.cellIndex).push(i) : t.set(q.cellIndex, [i]); });
   const out = []; for (const {l, a, cells} of tables.values()) try { const path = c => JSON.stringify([...a.slice(0, -1), {...a.at(-1), cellIndex: c, cellParaIndex: 0}]), n = J(f.doc.getTableDimensionsByPath(l.sec, l.para, path(0))).cellCount, list = [];
@@ -20588,7 +20610,7 @@ function whyNot(u){ // 열지 못한 까닭
   return '한글 문서가 아니거나 문서보안(DRM)이 걸린 파일입니다';
 }
 async function openFiles(list){
-  if (!list.length) return;
+  if (!list.length) return; if (!document.body.dataset.mode) setMode('typo');
   say('검사 중입니다…'); await wait();
   try { await (engine ??= start()); } catch (e) { engine = null; console.error(e); return say('검사 기능을 시작하지 못했습니다. 최신 Edge 또는 Chrome에서 열어 주세요.', true); }
   const bad = [], hurt = []; let first = null;
@@ -20598,14 +20620,30 @@ async function openFiles(list){
       check(f); files.push(f); first ??= f; }
     catch (e) { console.warn(e); bad.push(`${file.name} — ${bytes ? whyNot(bytes) : '파일에 접근할 수 없습니다'}`); }
   }
-  if (first) show(first);
+  if (first){ if (weekly()) $('#fAll').checked = files.length > 1; show(first); }
   say([bad.length && `열지 못함: ${bad.join(', ')}`, hurt.length && `파일 일부가 손상되어 내용이 빠져 보일 수 있습니다(보기만 가능): ${hurt.join(', ')}`].filter(Boolean).join(' · '), true);
 }
 function show(f){
   cur = f; sel = null;
   $('#docs').hidden = files.length < 2;
-  $('#docs').replaceChildren(...files.map((x, i) => el('option', {value: i, textContent: `${x.name} (${x.hits.length})`}))); $('#docs').value = files.indexOf(f);
+  $('#docs').replaceChildren(...files.map((x, i) => el('option', {value: i, textContent: `${x.name} (${weekly() ? x.hits.filter(h => h.kind === '표 계산').length : x.hits.length})`}))); $('#docs').value = files.indexOf(f);
   drawPages(); drawHits(); $('#view').scrollTop = 0; $('#view').focus();
+}
+const changed = () => files.filter(f => f.steps.length || f.past.length);
+function drawSteps(){
+  const n = changed().length, calc = cur ? cur.hits.filter(h => h.kind === '표 계산').length : 0, sure = cur ? cur.hits.filter(h => h.level === 'sure').length : 0;
+  $('#wDocs').textContent = files.length > 1 ? `${files.length}개 열림` : cur ? cur.name : '여러 개를 한꺼번에 열 수 있습니다.'; $('#wAllBox').hidden = files.length < 2; $('#wAll').checked = $('#fAll').checked;
+  $('#wGo').disabled = $('#odd').disabled = !cur; $('#wSave').disabled = !n; $('#wSave').textContent = n > 1 ? `수정본 모두 저장 (${n}개)` : '수정본 저장';
+  $('#wSum').textContent = cur ? [calc ? `표 계산 확인 ${calc}곳` : '표 계산 이상 없음', sure && `오기 ${sure}곳은 ‘오기 검사’ 메뉴에서 고치세요`].filter(Boolean).join(' · ') : '바뀐 곳은 화면에만 색으로 표시되고, 저장한 파일에는 남지 않습니다.';
+}
+function setMode(m){
+  document.body.dataset.mode = m; for (const b of document.querySelectorAll('#menu button')) b.setAttribute('aria-pressed', b.dataset.go === m);
+  $('#tTail').checked = $('#tPage').checked = m !== 'week'; // 주간보고는 그 줄만 자간·줄 간격이 달라지지 않게 꺼 둔다
+  say(''); drawPresets(); if (cur){ const top = $('#view').scrollTop; sel = null; show(cur); $('#view').scrollTop = top; } else drawSteps();
+}
+async function saveAll(){ // 바뀐 문서를 차례로 모두 저장
+  const home = cur, list = changed(), bad = []; for (const f of list){ cur = f; await saveDoc(); if (f.saved !== mark(f)) bad.push(f.name); }
+  const last = $('#msg').textContent; if (cur !== home){ show(home); tidyList(home, false); } if (list.length > 1) say(bad.length ? `저장하지 못함: ${bad.join(', ')} — 그 문서를 골라 다시 저장해 까닭을 확인하세요.` : `문서 ${list.length}개를 저장했습니다.`, bad.length > 0); else say(last, bad.length > 0);
 }
 let watcher = null;
 function drawPages(){
@@ -20644,9 +20682,9 @@ function drawHits(){
   $('#list').replaceChildren(...hs.map(h => h.row = el('button', {className: h.level === 'sure' ? '' : 'm', onclick: () => pick(h)}, el('b', {textContent: face(h.text)}), h.fix ? ` → ${h.fix}` : '', el('div', {className: 'sub', textContent: `${h.rects[0].page + 1}쪽 · ${h.kind}`}))));
   if (showDone) for (const m of doneMarks()) for (const r of m.rects){ const p = cur.pages[r.page], b = el('div', {className: 'hit ' + m.cls, title: m.title}); b.tag = m.tag; Object.assign(b.style, {left: r.x / p.w * 100 + '%', top: (r.y - 1) / p.h * 100 + '%', width: Math.max(r.w, 6) / p.w * 100 + '%', height: (r.h + 4) / p.h * 100 + '%'}); under(r.page, b); }
   $('#diff').disabled = $('#undo').disabled = $('#save').disabled = !cur.steps.length && !cur.past.length; $('#save').textContent = cur.steps.length ? `수정본 저장 (${texts(cur).length + cur.steps.filter(s => s.fmt).length})` : '수정본 저장';
-  $('#bulk').disabled = !unknowns().length;
+  $('#bulk').disabled = !unknowns().length; drawSteps();
   $('#prev').disabled = $('#next').disabled = !hs.length;
-  if (sel && hs.includes(sel)) pick(sel); else { sel = null; $('#detail').replaceChildren(el('span', {className: 'sub', textContent: hs.length ? '표시된 곳이나 아래 목록을 누르면 설명이 나옵니다.' : '표시할 내용이 없습니다.'})); }
+  if (sel && hs.includes(sel)) pick(sel); else { sel = null; $('#detail').replaceChildren(el('span', {className: 'sub', textContent: weekly() ? hs.length ? '표 계산이 맞지 않아 보이는 곳이 있습니다. 아래 목록을 누르면 설명이 나옵니다.' : '표 계산에서 이상한 곳이 없습니다.' : hs.length ? '표시된 곳이나 아래 목록을 누르면 설명이 나옵니다.' : '표시할 내용이 없습니다.'})); }
 }
 function pick(h){
   for (const x of document.querySelectorAll('.on')) x.classList.remove('on');
@@ -20693,6 +20731,9 @@ $('#fRef').onchange = async e => { const f = e.target.files[0]; e.target.value =
   try { u = new Uint8Array(await f.arrayBuffer()); const r = Form.learn(await Form.open(u), Form.PRESETS.week.form()); if (!r.found.length) return note('올린 문서에서 글이 있는 문단을 찾지 못했습니다.', true); form = r.form; form.name = f.name.replace(/\.hwpx?$/i, ''); for (const x of files) x.over = {}; oddBase = 'form'; oddPick.clear(); drawForm(); formChanged();
     note(`양식을 읽었습니다. ‘서식 맞추기’를 누르면 이 양식대로 바꿉니다. 양식에 없는 항목(${form.rules.filter(x => x.id !== 'title' && !r.found.includes(x.name)).map(x => x.name).join(', ') || '없음'})은 원래대로 둡니다.${r.notes.length ? ` 줄을 맞추려고 그 줄만 좁힌 자간으로 보여 바꿔 읽은 곳: ${r.notes.join(', ')}.` : ''}`); }
   catch (x) { console.error(x); note(`양식을 읽지 못했습니다: ${u ? whyNot(u) : '파일에 접근할 수 없습니다'}. 쓰던 양식은 그대로입니다.`, true); } }); };
+for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => { if (document.body.dataset.mode !== b.dataset.go) setMode(b.dataset.go); };
+$('#wPick').onclick = () => $('#pick').click(); $('#wRef').onclick = () => $('#fRef').click(); $('#wForm').onchange = e => pickForm(e.target.value); $('#wGo').onclick = () => lock(runForm); $('#wSave').onclick = () => lock(saveAll);
+$('#wAll').onchange = e => { $('#fAll').checked = e.target.checked; }; $('#fAll').onchange = e => { $('#wAll').checked = e.target.checked; };
 $('#fonts').append(...Form.FONTS.map(value => el('option', {value})));
 window.onbeforeunload = e => { if (files.some(f => (f.steps.length || f.past.length) && f.saved !== mark(f))) e.preventDefault(); };
 /* ── 빈 양식 만들기 ── */
@@ -20715,13 +20756,13 @@ $('#blank').onclick = () => { blankNote(''); blankOf = null; $('#bOut').hidden =
 $('#bPick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) lock(async () => { let u; try { u = new Uint8Array(await f.arrayBuffer()); } catch { return blankNote('파일에 접근할 수 없습니다.', true); } await makeBlank(f.name, u); }); };
 $('#bCur').onclick = () => lock(() => makeBlank(cur.name, cur.bytes));
 $('#bSave').onclick = () => { const a = el('a', {href: URL.createObjectURL(new Blob([blankOf.r.bytes], {type: 'application/octet-stream'})), download: blankOf.name.replace(/\.hwpx?$/i, '') + '_빈양식.hwpx'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); blankNote(`저장함: ${a.download}`); };
-$('#bUse').onclick = () => lock(async () => { form = structuredClone(blankOf.r.form); form.name = blankOf.name.replace(/\.hwpx?$/i, '') + ' 빈양식'; for (const x of files) x.over = {}; oddBase = 'form'; oddPick.clear(); drawForm(); formChanged(); blankNote('기준으로 정했습니다. 고칠 문서를 열고 ‘서식 통일’을 누르세요.'); });
+$('#bUse').onclick = () => lock(async () => { form = structuredClone(blankOf.r.form); form.name = blankOf.name.replace(/\.hwpx?$/i, '') + ' 빈양식'; for (const x of files) x.over = {}; oddBase = 'form'; oddPick.clear(); drawForm(); formChanged(); blankNote('기준으로 정했습니다. 고칠 문서를 열고 ‘서식 맞추기’를 누르세요.'); });
 $('#bNone').onclick = () => { blankOf.out = new Set(blankOf.left); lock(() => makeBlank()); }; $('#bAll').onclick = () => { blankOf.out.clear(); lock(() => makeBlank()); };
 $('#bClose').onclick = () => $('#blankBox').close();
 $('#pick').onchange = e => { const l = [...e.target.files]; e.target.value = ''; lock(() => openFiles(l)); };
 document.ondragover = e => { e.preventDefault(); $('#view').classList.add('over'); };
 document.ondragleave = e => { if (!e.relatedTarget) $('#view').classList.remove('over'); };
-document.ondrop = e => { e.preventDefault(); $('#view').classList.remove('over'); const l = [...e.dataTransfer.files]; lock(() => openFiles(l)); };
+document.ondrop = e => { e.preventDefault(); $('#view').classList.remove('over'); const go = e.target.closest?.('#home [data-go]'); if (go) setMode(go.dataset.go); else if (!document.body.dataset.mode) return void ($('#homeMsg').textContent = '위 두 메뉴 가운데 하나에 파일을 놓아 주세요.'); const l = [...e.dataTransfer.files]; lock(() => openFiles(l)); };
 function unknowns(){ // 바른 말 후보가 없는 말만: 후보가 있으면 오타일 수 있어 하나씩 확인하게 둔다
   const m = new Map(); for (const h of cur?.hits || []) if (h.kind === '사전에 없음' && !h.fix){ const k = Checker.stem(h.text), v = m.get(k) || {n: 0, words: new Set()}; v.n++; v.words.add(h.text); m.set(k, v); } return [...m]; }
 $('#bulk').onclick = () => { $('#bulkList').replaceChildren(...unknowns().map(([k, v]) => { const c = el('input', {type: 'checkbox'}); c.words = v.words; return el('label', {}, c, k, el('span', {className: 'sub', textContent: `${v.n}곳`})); })); $('#bulkBox').showModal(); };
