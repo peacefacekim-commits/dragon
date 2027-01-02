@@ -123,7 +123,7 @@ body[data-mode=week] #detail{max-height:none;flex:1 1 auto;min-height:90px}body[
   <section><h2>① 보고서 열기</h2><div class="bar"><button id="wPick">파일 열기</button><span class="sub" id="wDocs"></span></div></section>
   <section><h2>② 맞출 양식 고르기</h2><div class="bar"><select id="wForm" aria-label="맞출 양식"></select><button id="wRef" title="잘 된 주간보고나 빈 양식(HWP·HWPX)을 올리면 그 모양에 맞춥니다">양식 올리기</button><button id="blank" title="주간보고를 올리면 같은 모양의 빈 양식을 만듭니다">빈 양식 만들기</button><button id="look" title="항목별 글꼴·크기와 문단 구분을 직접 고칩니다">자세히</button></div><div id="wMsg" class="sub"></div></section>
   <section><h2>③ 맞추기</h2><div class="bar"><button id="wGo" class="btn main">서식 맞추기</button><button id="odd" title="고치기 전에, 같은 항목인데 서식이 다른 곳을 찾아 봅니다">다른 곳만 찾기</button><label id="wAllBox"><input type="checkbox" id="wAll"> 열린 문서 모두</label></div></section>
-  <section><h2>④ 숫자 확인</h2><div class="bar"><button id="wCalc">검산 결과 보기</button><button id="wLast" title="지난주 누계 + 금주 = 이번 누계인지 확인합니다">지난주 보고서와 비교</button><input class="file" id="wLastPick" type="file" accept=".hwp,.hwpx" multiple tabindex="-1" aria-label="지난주 보고서"></div><div class="sub" id="wSum"></div></section>
+  <section><h2>④ 숫자 확인</h2><div class="bar"><button id="wCalc">검산 결과 보기</button><button id="wLast" title="지난주 누계 + 금주 = 이번 누계인지 확인합니다">지난주 보고서 넣기</button><input class="file" id="wLastPick" type="file" accept=".hwp,.hwpx" multiple tabindex="-1" aria-label="지난주 보고서"></div><div class="bar" id="wLastBox" hidden><span class="sub" id="wLastName"></span><button id="wLastOut">빼기</button></div><div class="sub" id="wSum"></div></section>
   <section><h2>⑤ 저장</h2><div class="bar"><button id="wSave" class="btn main" disabled>수정본 저장</button></div></section></div><div id="detail"><span class="sub">표시된 곳을 누르면 설명이 나옵니다.</span></div><div id="list"></div></aside>
 <dialog id="tidyBox"><b>문서 정리</b><p class="sub">글 내용은 그대로 두고 자간·줄 간격·빈 줄만 손봅니다. 마음에 안 들면 되돌릴 수 있습니다.</p>
   <p><label><input type="checkbox" id="tTail" checked> 몇 글자만 다음 줄로 넘어간 문단을 당기기</label><br><span class="sub"><span data-in="week">켜면 그 줄만 자간이 달라집니다. </span>끝줄이 <select id="tMax"><option>2</option><option selected>4</option><option>6</option><option>8</option></select>글자 이하일 때, 자간은 <select id="tLimit"><option value="5">-5%</option><option value="8" selected>-8%</option><option value="12">-12%</option></select>까지만</span></p>
@@ -20073,7 +20073,7 @@ function odd(d, form, over, textOf){ // → {found: [{i, id, key, now, to}], tal
     const q = d.para(p.para); for (const k of ['line', 'align', 'left', 'indent', 'before', 'after']) put(k, q[k], v[k]);
     const x = !r.fixed && headOf(p, textOf(p, i)); if (!x) return; const h = heads.get(r.id) || heads.set(r.id, new Map()).get(r.id); h.set(x.k, (h.get(x.k) || 0) + 1); mine.push({i, id: r.id, ...x}); });
   for (const {i, id, k, m, one} of mine){ const best = form.heads?.[id]?.find(x => !!x.split('\n')[1] === one) || most(heads.get(id), one); if (best === k) continue; const [a, b, c] = best.split('\n'); found.push({i, id, key: 'head', now: m[0], to: a + (one ? b : m[2]) + c}); }
-  return {found, tally};
+  return {found, tally, heads};
 }
 
 /* ── 양식 ── */
@@ -20513,14 +20513,22 @@ async function drawParas(){ // 원본 문단마다 어떤 구분으로 보는지
     return [el('tr', {}, el('td', {}, choose(opts, cls[i], v => { f.over[i] = v; drawParas(); }, '문단 구분')), el('td', {textContent: (p.bullet ? p.bullet + ' ' : '') + p.text.slice(0, 90)}), el('td', {className: 'sub', textContent: describe(now)}), el('td', {className: 'sub', textContent: r ? describe(next) : '유지'}))]; });
   const box = $('#fParas').parentElement, top = box.scrollTop; $('#fParas').replaceChildren(el('tr', {}, ...['구분', '내용', '원래', '맞춘 뒤'].map(t => el('th', {textContent: t}))), ...rows); box.scrollTop = top;
 }
-async function fixHeads(f){ // 참조 양식의 기호·띄어쓰기를 따른다
+const BLANK = ['align', 'left', 'indent', 'before', 'after'];
+async function filled(list){ // 기본 양식에 비어 있는 정렬·들여쓰기·문단 간격·기호는 맞출 문서 모두에서 가장 많이 쓴 모양으로 채운다
+  if (preset === 'mine') return form; const sum = new Map(), heads = new Map(), put = (m, from) => { for (const [k, v] of from){ const t = m.get(k) || m.set(k, new Map()).get(k); for (const [x, n] of v) t.set(x, (t.get(x) || 0) + n); } };
+  for (const f of list){ const r = Form.odd(await Form.open(f.bytes), form, f.over, p => p.text); put(sum, r.tally); put(heads, r.heads); }
+  const out = structuredClone(form), top = m => [...m].sort((a, b) => b[1] - a[1]).map(x => x[0]); out.heads = {};
+  for (const r of out.rules){ if (r.fixed) continue; for (const k of BLANK){ const t = sum.get(r.id + '|' + k); if (!has(r[k]) && t) r[k] = top(t)[0]; } const h = heads.get(r.id); if (h) out.heads[r.id] = [true, false].map(one => top(h).find(x => !!x.split('\n')[1] === one)).filter(has); }
+  return out;
+}
+async function fixHeads(f, form){ // 양식의 기호·띄어쓰기를 따른다
   if (!form.heads) return 0; Object.assign(f, layout(f.doc)); const d = await Form.open(f.bytes), at = spots(f, d), xs = Form.odd(d, form, f.over, (p, i) => at[i].q ? fullText(f.doc, at[i].q.loc) : null).found.filter(x => x.key === 'head' && form.heads[x.id]).map(x => ({...x, ...at[x.i]})); if (!xs.length) return 0;
   const n = f.steps.length, step = Object.assign(xs.map(x => headEdit(f, x)), {from: '기호·띄어쓰기', to: `양식대로 ${xs.length}곳`}); try { f.doc.beginBatch(); try { for (const e of step) edit(f.doc, e); } finally { f.doc.endBatch(); } f.steps.push(step); return xs.length; } catch (e) { console.error(e); rebuild(f, f.steps.slice(0, n)); return 0; }
 }
 async function runForm(){
   const list = $('#fAll').checked ? files.filter(f => !f.locked) : [cur], home = cur, bad = []; let n = 0, heads = 0, res = ''; if (cur.locked && !$('#fAll').checked) return note(`${cur.locked}라 여기서 고칠 수 없습니다.`, true);
-  if ($('#formBox').open) $('#formBox').close(); for (const f of list){ say(`서식을 맞추는 중입니다… ${f.name}`); await wait();
-    try { n += await restyle(f, form); heads += await fixHeads(f); if ($('#fTidy').checked){ cur = f; refresh(f); show(f); await tidy({...tidyOpts(), tail: false, page: false}); res = $('#msg').textContent; } } catch (e) { console.error(e); bad.push(`${f.name}(${e.message || e})`); } }
+  if ($('#formBox').open) $('#formBox').close(); say('서식을 살피는 중입니다…'); await wait(); let goal = form; try { goal = await filled(list); } catch (e) { console.error(e); } for (const f of list){ say(`서식을 맞추는 중입니다… ${f.name}`); await wait();
+    try { n += await restyle(f, goal); heads += await fixHeads(f, goal); if ($('#fTidy').checked){ cur = f; refresh(f); show(f); await tidy({...tidyOpts(), tail: false, page: false}); res = $('#msg').textContent; } } catch (e) { console.error(e); bad.push(`${f.name}(${e.message || e})`); } }
   if (!$('#fTidy').checked) for (const f of list){ Object.assign(f, layout(f.doc)); check(f); } if (cur !== home || !$('#fTidy').checked) show(home); tidyList(home, $('#fTidy').checked && $('#tTop').checked); say([bad.length < list.length && (n || heads ? `서식 맞춤: ${list.length > 1 ? `문서 ${list.length - bad.length}개 · ` : ''}문단 ${n}개${heads ? ` · 기호·띄어쓰기 ${heads}곳` : ''}` : '양식과 다른 곳이 없습니다'), list.length === 1 && res, bad.length && `맞추지 못함: ${bad.join(', ')}`].filter(Boolean).join(' · '), bad.length > 0);
 }
 async function tidy(o){
@@ -20669,6 +20677,7 @@ function compareWeek(r){ // 지난주 누계 + 금주 = 이번 누계
   const seen = new Map(), all = r.entries.map(x => { const n = seen.get(x.key) || 0; seen.set(x.key, n + 1); return {...x, was: lastWeek.map.get(x.key + '#' + n)}; }), pair = all.filter(x => x.was), moved = pair.filter(x => x.week > 0);
   if (!pair.length) return {note: `‘${lastWeek.name}’에서 같은 항목을 찾지 못했습니다.`};
   if (moved.length && pair.every(x => x.was.cum === x.cum && x.was.week === x.week)) return {note: '지난주 보고서와 숫자가 모두 같습니다. 같은 주의 파일을 올린 것은 아닌지 확인하세요.'};
+  { const go = pair.filter(x => x.week > 0 || x.cum !== x.was.cum), off = go.filter(x => x.was.cum + x.week !== x.cum).length; if (off > 4 && off * 2 > go.length && pair.filter(x => x.cum < x.was.cum).length * 2 <= pair.length) return {note: `누계가 이어지지 않는 곳이 ${off}곳으로 절반이 넘습니다. 바로 지난주 보고서가 맞는지 확인하세요.`}; }
   if (pair.filter(x => x.cum < x.was.cum).length * 2 > pair.length) return {note: '누계가 지난주보다 대부분 적습니다. 해가 바뀌어 누계를 새로 시작했거나 파일 순서가 바뀐 것으로 보여 비교하지 않았습니다.'};
   let bad = 0; for (const x of pair){ const want = x.was.cum + x.week; if (want === x.cum){ x.t.ok['지난주 비교'] = (x.t.ok['지난주 비교'] || 0) + 1; continue; } bad++; x.t.bad.push({p: x.p, s: x.s, e: x.e, text: x.text, fix: want.toLocaleString(), what: '지난주 비교', why: `${x.name}: 지난주 누계 ${x.was.cum.toLocaleString()} + 금주 ${x.week.toLocaleString()} = ${want.toLocaleString()}인데 누계가 ${x.text}입니다.`, calcs: [{rows: [{op: '', name: '지난주 누계', text: x.was.cum.toLocaleString()}, {op: '+', name: '이번 금주', text: x.week.toLocaleString()}], label: '이어진 누계', v: want, want: want.toLocaleString(), now: x.text, name: x.name + ' 누계'}]}); }
   return {note: `지난주(${lastWeek.name})와 누계 ${pair.length}곳 비교: 맞음 ${pair.length - bad}, 다름 ${bad}${all.length > pair.length ? `, 지난주에 없는 항목 ${all.length - pair.length}` : ''}`};
@@ -20716,7 +20725,7 @@ function drawSteps(){
   const n = changed().length, calc = cur ? cur.hits.filter(h => h.kind === '표 계산').length : 0, sure = cur ? cur.hits.filter(h => h.level === 'sure').length : 0;
   $('#wDocs').textContent = files.length > 1 ? `${files.length}개 열림` : cur ? cur.name : '여러 개를 한꺼번에 열 수 있습니다.'; $('#wAllBox').hidden = files.length < 2; $('#wAll').checked = $('#fAll').checked;
   $('#wGo').disabled = $('#odd').disabled = !cur; $('#wSave').disabled = !n; $('#wSave').textContent = n > 1 ? `수정본 모두 저장 (${n}개)` : '수정본 저장';
-  $('#wCalc').disabled = $('#wLast').disabled = !cur; const okN = cur?.nums ? cur.nums.tables.reduce((n, t) => n + Object.values(t.ok).reduce((a, b) => a + b, 0), 0) : 0;
+  $('#wCalc').disabled = !cur; $('#wLast').textContent = lastWeek ? '다른 지난주 보고서로 바꾸기' : '지난주 보고서 넣기'; $('#wLastBox').hidden = !lastWeek; $('#wLastName').textContent = lastWeek ? `지난주: ${lastWeek.name}` : ''; const okN = cur?.nums ? cur.nums.tables.reduce((n, t) => n + Object.values(t.ok).reduce((a, b) => a + b, 0), 0) : 0;
   $('#wSum').textContent = cur ? [`맞음 ${okN}곳 · 확인 필요 ${calc}곳`, cur.nums?.week, sure && `오기 ${sure}곳은 ‘오기 검사’ 메뉴에서 고치세요`].filter(Boolean).join(' · ') : '합계·누계·진도율·접수와 처리 건수를 검산합니다.';
 }
 function setMode(m){
@@ -20742,13 +20751,13 @@ function calcList(){ // 표마다 무엇이 맞고 무엇이 다른지
     return el('div', {style: 'padding:9px 0;border-bottom:1px solid var(--line)'}, el('div', {style: 'display:flex;gap:6px;align-items:start'}, el('b', {style: 'flex:1', textContent: t.title}), see ? el('button', {textContent: '보기', onclick: () => goTo(f, see)}) : ''), ok ? el('div', {style: 'color:#1b6e3c', textContent: `✓ 맞음: ${ok}`}) : '',
       ...mine.map(h => el('button', {style: 'display:block;width:100%;text-align:left;margin-top:5px;border-color:#e08a00', onclick: () => pick(h)}, ...(h.calcs.some(c => c.want) ? [el('b', {className: 'sure', textContent: h.text}), ' → ', el('b', {style: 'color:#1b6e3c', textContent: h.calcs.find(c => c.want).want}), ` (${gapText(h.calcs.find(c => c.want))})`] : [el('b', {className: 'maybe', textContent: h.text})]), ...h.calcs.map(c => el('div', {className: 'sub', textContent: [c.name && c.name + ':', lineOf(c), !c.want && '— ' + c.note].filter(Boolean).join(' ')})))), !ok && !mine.length ? el('div', {className: 'sub', textContent: '서로 견줄 숫자가 없어 확인하지 못했습니다. 눈으로 확인해 주세요.'}) : ''); };
   const ts = f.nums.tables.filter(t => t.nums); sel = null; for (const x of document.querySelectorAll('.on')) x.classList.remove('on'); $('#list').hidden = true; noCalc();
-  $('#detail').replaceChildren(el('b', {textContent: `검산 결과 — 확인 필요 ${hits.length}곳`}), el('div', {className: 'sub', textContent: (f.nums.week ? f.nums.week + '. ' : '누계가 지난주에서 제대로 이어졌는지는 ‘지난주 보고서와 비교’로 확인하세요. ') + '같은 표 안에서 서로 맞는 숫자라도 처음부터 잘못 적은 것은 알 수 없습니다.'}), ...ts.map(row)); $('#detail').scrollTop = 0;
+  $('#detail').replaceChildren(el('b', {textContent: `검산 결과 — 확인 필요 ${hits.length}곳`}), el('div', {className: 'sub', textContent: (f.nums.week ? f.nums.week + '. ' : '누계가 지난주에서 제대로 이어졌는지는 ‘지난주 보고서 넣기’로 확인하세요. ') + '같은 표 안에서 서로 맞는 숫자라도 처음부터 잘못 적은 것은 알 수 없습니다.'}), ...ts.map(row)); $('#detail').scrollTop = 0;
 }
 async function readLast(list){ // 지난주 보고서에서 누계를 읽는다
-  const map = new Map(), names = [], bad = []; say('지난주 보고서를 읽는 중입니다…'); await wait();
+  const map = new Map(), names = [], bad = []; say('지난주 보고서를 읽는 중입니다…'); await wait(); await (engine ??= start());
   for (const file of list){ let u, d; try { u = new Uint8Array(await file.arrayBuffer()); d = readDoc(u); const seen = new Map(); for (const x of numbers(d).entries){ const n = seen.get(x.key) || 0; seen.set(x.key, n + 1); map.set(x.key + '#' + n, {cum: x.cum, week: x.week}); } names.push(file.name); } catch (e) { console.warn(e); bad.push(`${file.name} — ${u ? whyNot(u) : '파일에 접근할 수 없습니다'}`); } finally { d?.doc.free(); } }
   if (bad.length) return say(`열지 못함: ${bad.join(', ')}`, true); if (!map.size) return say('올린 보고서에서 금주·누계 숫자를 찾지 못했습니다.', true);
-  lastWeek = {name: names.join(', '), map}; for (const f of files) check(f); show(cur); calcList(); say('지난주 보고서와 비교했습니다.');
+  lastWeek = {name: names.join(', '), map}; for (const f of files) check(f); if (cur){ show(cur); calcList(); say('지난주 보고서와 비교했습니다.'); } else { drawSteps(); say('지난주 보고서를 넣어 두었습니다. 이번 주 보고서를 열면 바로 비교합니다.'); }
 }
 async function saveAll(){ // 바뀐 문서를 차례로 모두 저장
   const home = cur, list = changed(), bad = []; for (const f of list){ cur = f; await saveDoc(); if (f.saved !== mark(f)) bad.push(f.name); }
@@ -20845,7 +20854,7 @@ $('#fRef').onchange = async e => { const f = e.target.files[0]; e.target.value =
     note(`양식을 읽었습니다. ‘서식 맞추기’를 누르면 이 양식대로 바꿉니다. 양식에 없는 항목(${form.rules.filter(x => x.id !== 'title' && !r.found.includes(x.name)).map(x => x.name).join(', ') || '없음'})은 원래대로 둡니다.${r.noTable ? ' 양식에 표가 없어 표 안은 기본값(맑은 고딕 11pt)으로 맞춥니다.' : ''}${r.notes.length ? ` 줄을 맞추려고 그 줄만 좁힌 자간으로 보여 바꿔 읽은 곳: ${r.notes.join(', ')}.` : ''}`); }
   catch (x) { console.error(x); note(`양식을 읽지 못했습니다: ${u ? whyNot(u) : '파일에 접근할 수 없습니다'}. 쓰던 양식은 그대로입니다.`, true); } }); };
 for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => { if (document.body.dataset.mode !== b.dataset.go) setMode(b.dataset.go); };
-$('#wCalc').onclick = () => cur && calcList(); $('#wLast').onclick = () => $('#wLastPick').click(); $('#wLastPick').onchange = e => { const l = [...e.target.files]; e.target.value = ''; if (l.length) lock(() => readLast(l)); };
+$('#wCalc').onclick = () => cur && calcList(); $('#wLastOut').onclick = () => { if (busy) return; lastWeek = null; for (const f of files) check(f); if (cur) show(cur); else drawSteps(); say('지난주 보고서를 뺐습니다.'); }; $('#wLast').onclick = () => $('#wLastPick').click(); $('#wLastPick').onchange = e => { const l = [...e.target.files]; e.target.value = ''; if (l.length) lock(() => readLast(l)); };
 $('#wPick').onclick = () => $('#pick').click(); $('#wRef').onclick = () => $('#fRef').click(); $('#wForm').onchange = e => pickForm(e.target.value); $('#wGo').onclick = () => lock(runForm); $('#wSave').onclick = () => lock(saveAll);
 $('#wAll').onchange = e => { $('#fAll').checked = e.target.checked; }; $('#fAll').onchange = e => { $('#wAll').checked = e.target.checked; };
 $('#fonts').append(...Form.FONTS.map(value => el('option', {value})));

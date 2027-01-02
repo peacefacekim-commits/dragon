@@ -194,7 +194,7 @@ function odd(d, form, over, textOf){ // → {found: [{i, id, key, now, to}], tal
     const q = d.para(p.para); for (const k of ['line', 'align', 'left', 'indent', 'before', 'after']) put(k, q[k], v[k]);
     const x = !r.fixed && headOf(p, textOf(p, i)); if (!x) return; const h = heads.get(r.id) || heads.set(r.id, new Map()).get(r.id); h.set(x.k, (h.get(x.k) || 0) + 1); mine.push({i, id: r.id, ...x}); });
   for (const {i, id, k, m, one} of mine){ const best = form.heads?.[id]?.find(x => !!x.split('\n')[1] === one) || most(heads.get(id), one); if (best === k) continue; const [a, b, c] = best.split('\n'); found.push({i, id, key: 'head', now: m[0], to: a + (one ? b : m[2]) + c}); }
-  return {found, tally};
+  return {found, tally, heads};
 }
 
 /* ── 양식 ── */
