@@ -44,14 +44,22 @@ function flow(m, top, left, out){ // m[줄][칸]. 줄 제목·칸 제목의 이�
   { const fine = stay.filter(x => x.d === x.v.n.v).length; if (fine > 1 && fine > stay.length - fine){ good(out, '접수·처리', fine); for (const x of stay) if (x.d !== x.v.n.v) add(out, x.v, '접수·처리', x.why, '', x.calc); } }
   for (const q of cols){ const t = q.p.at(-1) && /[(（]([①-⑳][①-⑳+＋]*)[)）]/.exec(flat(q.p.at(-1).text)); if (t) for (const l of lines){ const x = m[l.r][q.c]; if (real(x)) out.marks.push({key: [...q.p.slice(0, -1).map(nm), t[1].replace(/＋/g, '+'), title(l)].join('|'), name: `${title(q)} ${title(l)}`.trim(), cell: x}); } }
 }
-function run(cells, unit = ''){ // unit: 표 둘레의 단위 표시. cells: [{r, c, rs, cs, text}] → [{cell, now, want, why}]
-  const R = Math.max(...cells.map(x => x.r + x.rs)), C = Math.max(...cells.map(x => x.c + x.cs)); if (R < 2 || C < 2 || R * C > 4000) return [];
+function frame(cells){ // 칸 목록 → 줄·칸 표와 제목 줄 수(top), 이름 칸 수(left)
+  const R = Math.max(...cells.map(x => x.r + x.rs)), C = Math.max(...cells.map(x => x.c + x.cs)); if (R < 2 || C < 2 || R * C > 4000) return null;
   const g = Array.from({length: R}, () => Array(C).fill(null)); for (const x of cells){ x.n = num(x.text); for (let r = x.r; r < x.r + x.rs; r++) for (let c = x.c; c < x.c + x.cs; c++) if (g[r]) g[r][c] = x; }
-  const T = Array.from({length: C}, (_, c) => g.map(row => row[c])), out = new Map(); Object.assign(out, {ok: {}, pairs: [], marks: [], weekly: cells.some(x => WEEK.test(noParen(x.text))) && cells.some(x => CUM.test(noParen(x.text)))}); out.round = BIG.test(unit + cells.map(x => x.text.length < 40 ? x.text : '').join(' ')); // 큰 단위로 반올림한 표
+  const T = Array.from({length: C}, (_, c) => g.map(row => row[c]));
   // 머리 줄 수: 숫자가 절반 이상(또는 min개 이상)인 첫 줄 앞까지. 2026 같은 연도는 제목으로 본다
   const val = x => real(x) && !/^(19|20)\d\d$/.test(flat(x.text)), lead = (m, min) => { for (let i = 0; i < m.length; i++){ const a = [...new Set(m[i])].slice(1).filter(x => x && x.text.trim()); if (a.length && a.some(val) && (a.filter(x => x.n).length * 2 >= a.length || a.filter(val).length >= min)) return i; } return 0; };
-  const top = lead(g, 2); let left = lead(T.map(col => [null, ...col.slice(top)])); if (!top && !left) return [];
+  const top = lead(g, 2); let left = lead(T.map(col => [null, ...col.slice(top)])); if (!top && !left) return null;
   { const k = T[left]?.slice(top).map(x => x?.n?.v).filter(v => v !== undefined); if (left < C - 1 && k?.length > 1 && k.slice(0, -1).every((v, i) => v === i + 1)){ const rest = lead(T.slice(left + 1).map(col => [null, ...col.slice(top)])); left += 1 + rest; } } // 연번
+  return {g, T, top, left};
+}
+function thick(cells){ // 굵게 할 칸(제목 줄·이름 칸·합계)의 목록. 숫자 표가 아니면 null
+  const f = frame(cells); if (!f) return null; const {g, left} = f, out = new Set(); let top = f.top; while (top > 1 && g[top - 1].slice(left).every(x => !x || x.n) && g[top - 1].slice(left).some(x => x && flat(x.text))) top--; // ‘-’만 적힌 줄은 제목이 아니다
+  for (const x of cells) if (x.r < top || x.c < left || Array.from({length: top}, (_, r) => g[r][x.c]).some(y => y && isTotal(y.text)) || Array.from({length: left}, (_, c) => g[x.r][c]).some(y => y && isTotal(y.text))) out.add(x); return out;
+}
+function run(cells, unit = ''){ // unit: 표 둘레의 단위 표시. cells: [{r, c, rs, cs, text}] → [{cell, now, want, why}]
+  const f = frame(cells); if (!f) return []; const {g, T, top, left} = f, out = new Map(); Object.assign(out, {ok: {}, pairs: [], marks: [], weekly: cells.some(x => WEEK.test(noParen(x.text))) && cells.some(x => CUM.test(noParen(x.text)))}); out.round = BIG.test(unit + cells.map(x => x.text.length < 40 ? x.text : '').join(' ')); // 큰 단위로 반올림한 표
   sums(g, T, top, left, out); sums(T, g, left, top, out); rates(g, top, left, out); rates(T, left, top, out); flow(g, top, left, out); flow(T, left, top, out);
   return Object.assign([...out.values()], {ok: out.ok, pairs: out.pairs, marks: out.marks});
 }
@@ -93,6 +101,6 @@ function rates(m, top, left, out){ // m의 줄 제목(왼쪽)이 비율이면 �
     good(out, '비율', best.res.filter(q => q.ok).length);
     for (const q of best.res) if (!q.ok && !out.has(q.z)) out.set(q.z, {cell: q.z, now: q.z.n.raw, want: show(q.v, q.z.n.dec || 1, q.z.n.raw), why: `${flat(name(r))} ${q.z.n.raw}인데 계산하면 ${show(q.v, Math.max(1, q.z.n.dec))}%입니다. (${show(q.a.n.v, q.a.n.dec, q.a.n.raw)} ÷ ${show(q.b.n.v, q.b.n.dec, q.b.n.raw)})`, what: '비율', calcs: [{rows: [row('', flat(name(q.ra)), q.a), row('÷', flat(name(q.rb)), q.b)], label: '계산한 비율(%)', v: q.v, want: show(q.v, q.z.n.dec || 1, q.z.n.raw), now: q.z.n.raw, name: flat(name(r))}]}); }
 }
-return {run, num};
+return {run, num, thick};
 })();
 if (typeof module !== 'undefined') module.exports = Calc;

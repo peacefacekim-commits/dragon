@@ -47,6 +47,7 @@ aside{background:#fff;border-left:1px solid var(--line);display:flex;flex-direct
 #detail{padding:14px;border-bottom:1px solid var(--line);min-height:190px;overflow-wrap:anywhere}
 #detail{max-height:72%;overflow:auto;flex:none}
 #detail .w{font-size:18px;font-weight:700;margin:2px 0}
+#mergeBox{width:min(900px,94vw);max-height:92vh;overflow:auto}#mergeBox .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}#mPlan>div{margin-top:5px}
 .tidyRow{display:flex;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 .tidyRow>div{flex:1;min-width:0}
 .tidyRow button{flex:none}
@@ -120,7 +121,7 @@ body[data-mode=week] #detail{max-height:none;flex:1 1 auto;min-height:90px}body[
 </header>
 <div id="view" tabindex="0"><div id="empty">HWP·HWPX 파일을 여기로 끌어 놓거나<br>‘파일 열기’를 누르세요.<br><br><span data-in="typo">색칠된 곳을 누르면 오른쪽에서 고칠 수 있습니다.</span><span data-in="week">팀별 파일을 여러 개 한꺼번에 열어도 됩니다.</span><br>고친 문서는 ‘수정본 저장’을 눌러 새 파일로 받습니다.<br>파일은 이 PC 안에서만 다루며, 원본은 바뀌지 않습니다.</div></div>
 <aside><div id="steps" data-in="week">
-  <section><h2>① 보고서 열기</h2><div class="bar"><button id="wPick">파일 열기</button><span class="sub" id="wDocs"></span></div></section>
+  <section><h2>① 보고서 열기</h2><div class="bar"><button id="wPick">파일 열기</button><button id="wMerge" title="담당자마다 낸 파일을 순서대로 올리면 실시사항·예정사항별로 한 파일로 모읍니다">여러 담당 파일 합치기</button><span class="sub" id="wDocs"></span></div></section>
   <section><h2>② 맞출 양식 고르기</h2><div class="bar"><select id="wForm" aria-label="맞출 양식"></select><button id="wRef" title="잘 된 주간보고나 빈 양식(HWP·HWPX)을 올리면 그 모양에 맞춥니다">양식 올리기</button><button id="blank" title="주간보고를 올리면 같은 모양의 빈 양식을 만듭니다">빈 양식 만들기</button><button id="look" title="항목별 글꼴·크기와 문단 구분을 직접 고칩니다">자세히</button></div><div id="wMsg" class="sub"></div></section>
   <section><h2>③ 맞추기</h2><div class="bar"><button id="wGo" class="btn main">서식 맞추기</button><button id="odd" title="고치기 전에, 같은 항목인데 서식이 다른 곳을 찾아 봅니다">다른 곳만 찾기</button><label id="wAllBox"><input type="checkbox" id="wAll"> 열린 문서 모두</label></div></section>
   <section><h2>④ 숫자 확인</h2><div class="bar"><button id="wCalc">검산 결과 보기</button><button id="wLast" title="지난주 누계 + 금주 = 이번 누계인지 확인합니다">지난주 보고서 넣기</button><input class="file" id="wLastPick" type="file" accept=".hwp,.hwpx" multiple tabindex="-1" aria-label="지난주 보고서"></div><div class="bar" id="wLastBox" hidden><span class="sub" id="wLastName"></span><button id="wLastOut">빼기</button></div><div class="sub" id="wSum"></div></section>
@@ -131,6 +132,11 @@ body[data-mode=week] #detail{max-height:none;flex:1 1 auto;min-height:90px}body[
   <p><label><input type="checkbox" id="tHead" checked> 쪽 끝에 제목만 남으면 다음 쪽으로 넘기기</label></p>
   <p><label><input type="checkbox" id="tTop" checked> 쪽마다 맨 윗줄에서 시작하기</label><br><span class="sub">쪽 맨 위의 빈 줄을 지우고, 빈 줄(엔터)로 밀어 둔 쪽은 쪽 나눔으로 바꿔 앞쪽 분량이 달라져도 밀리지 않게 함</span></p>
   <button id="tidyGo" class="btn main">정리하기</button> <button id="tidyClose">닫기</button></dialog>
+<dialog id="mergeBox"><b>여러 담당 파일 합치기</b> <span class="sub">담당자별 파일을 올리면 실시사항은 실시사항끼리, 예정사항은 예정사항끼리 &lt;등록&gt;·&lt;보상&gt; 아래에 순서대로 모으고 번호를 이어 매깁니다. 올린 파일은 바뀌지 않습니다.</span>
+  <div class="bar"><label class="btn main">담당자 파일 올리기<input class="file" id="mPick" type="file" accept=".hwp,.hwpx" multiple></label><span id="mMsg" role="status" class="sub"></span></div>
+  <div id="mList"></div><div id="mPlan"></div>
+  <div class="bar"><label><input type="checkbox" id="mPage" checked> 다음 담당 업무와 예정사항은 새 쪽에서 시작</label><label><input type="checkbox" id="mForm" checked> 합친 뒤 서식까지 맞추기</label></div>
+  <div class="bar"><button id="mGo" class="btn main" disabled>합치기</button><button id="mClose">닫기</button></div></dialog>
 <dialog id="blankBox"><b>빈 양식 만들기</b> <span class="sub">보고서를 올리면 글은 비우고 제목·기호·글꼴·간격·표 틀만 남긴 양식(HWPX)을 만듭니다. 올린 보고서는 바뀌지 않습니다.</span>
   <div class="bar"><label class="btn main">보고서 올리기<input class="file" id="bPick" type="file" accept=".hwpx,.hwp"></label><button id="bCur">지금 연 문서로 만들기</button><span id="bMsg" role="status" class="sub"></span></div>
   <div id="bOut" hidden><div id="bView"></div><div><p class="sub" id="bInfo"></p><b>양식에 남은 글</b><div class="sub">이름처럼 남기면 안 되는 글은 체크를 풀어 지우세요. <button id="bNone">모두 지우기</button> <button id="bAll">모두 남기기</button></div><div id="bLeft"></div></div></div>
@@ -384,9 +390,9 @@ async function restyle(f, form, only){ // 원본에 양식을 입히고, 고친 
   return LOOKS.get(f.bytes).list.length;
 }
 /* ── 다른 곳 찾기: 여러 팀이 이어 쓴 문서에서 같은 항목끼리 다른 모양을 찾는다 ── */
-const ODD = {font: '글꼴', size: '크기', bold: '굵기', ratio: '장평', spacing: '자간', line: '줄 간격', align: '정렬', left: '왼쪽 여백', indent: '첫 줄', before: '문단 위 간격', after: '문단 아래 간격', head: '기호·띄어쓰기', label: '소제목 굵기'}, LOOSE = new Set(['spacing', 'ratio', 'indent']);
+const ODD = {font: '글꼴', size: '크기', bold: '굵기', ratio: '장평', spacing: '자간', line: '줄 간격', align: '정렬', left: '왼쪽 여백', indent: '첫 줄', before: '문단 위 간격', after: '문단 아래 간격', head: '기호·띄어쓰기', label: '소제목 굵기', cellOn: '제목 칸·합계 굵기', cellOff: '나머지 칸 굵기'}, LOOSE = new Set(['spacing', 'ratio', 'indent']);
 let oddBase = 'most', oddPick = new Map(); // oddPick: 구분|항목 → 직접 고른 값
-const oddShow = (k, v) => k === 'font' ? v : k === 'bold' || k === 'label' ? Form.BOLD[v] : k === 'align' ? Form.ALIGNS[v] : k === 'head' ? '‘' + v.replace(/[\s\u3000]/g, '␣') + '’' : v + (/^(line|ratio|spacing)$/.test(k) ? '%' : 'pt');
+const oddShow = (k, v) => k === 'font' ? v : k === 'bold' || k === 'label' || /^cell/.test(k) ? Form.BOLD[v] : k === 'align' ? Form.ALIGNS[v] : k === 'head' ? '‘' + v.replace(/[\s\u3000]/g, '␣') + '’' : v + (/^(line|ratio|spacing)$/.test(k) ? '%' : 'pt');
 function spots(f, d){ // 파일의 문단마다 지금 화면의 문단과 팀 이름을 찾는다
   const ops = f.steps.flat().filter(e => e.del), nth = new Map(), key = p => p.sec + '|' + p.para + '|' + p.text.replace(/\s/g, ''), orig = new Map(); for (const e of texts(f)) if (!orig.has(e.nk)) orig.set(e.nk, e.before);
   const cells = new Map(); for (const q of f.list) if (q.loc?.path){ const k = key({sec: q.loc.sec, para: q.loc.para, text: orig.get(q.key) ?? fullText(f.doc, q.loc)}); cells.has(k) ? cells.get(k).push(q) : cells.set(k, [q]); }
@@ -566,7 +572,7 @@ function phases(es){ // 빈 줄을 지운 뒤에 고친 것은 번호가 달라�
 }
 const mark = f => f.steps.length + '/' + f.past.length;
 async function saveDoc(asHwpx){
-  const f = cur, left = []; if (!f || !asHwpx && !f.steps.length && !f.past.length) return; say('수정본을 만드는 중입니다…'); await wait();
+  const f = cur, left = []; if (!f || !asHwpx && !f.made && !f.steps.length && !f.past.length) return; say('수정본을 만드는 중입니다…'); await wait();
   let test;
   for (let again = true; again;){ again = false; try {
     const hwp = f.bytes[0] === 0xD0; let out = f.bytes;
@@ -586,7 +592,7 @@ async function saveDoc(asHwpx){
     if (diff.length){ // 글상자 안처럼 저장되지 않는 자리는 빼고 나머지를 저장한다
       if (diff.some(p => !mine.has(p.key))) throw Error('고치지 않은 글이 달라짐: ' + diff.find(p => !mine.has(p.key)).text.slice(0, 20));
       drop(f, new Set(diff.map(p => p.key)), left); again = f.steps.length > 0 || f.past.length > 0; if (!again) throw Error('글상자 등 저장할 수 없는 자리: ' + left.join(', ')); continue; }
-    const [data, lost] = asHwpx && hwp ? await toHwpx(out) : [out, 0], u = URL.createObjectURL(new Blob([data], {type: 'application/octet-stream'})), name = newName(f.name).replace(/\.hwp$/i, asHwpx ? '.hwpx' : '$&'); el('a', {href: u, download: name}).click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    const [data, lost] = asHwpx && hwp ? await toHwpx(out) : [out, 0], u = URL.createObjectURL(new Blob([data], {type: 'application/octet-stream'})), name = (f.made ? f.name : newName(f.name)).replace(/\.hwp$/i, asHwpx ? '.hwpx' : '$&'); el('a', {href: u, download: name}).click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
     f.saved = mark(f); const k = f.steps.filter(s => s.fmt).length; say(`저장함: ${name} (${[texts(f).length && texts(f).length + '곳 고침', k && k + '건 정리', f.past.length && '서식 통일'].filter(Boolean).join(', ') || '내용 그대로'})` + (lost ? ` · 옮기지 못한 개체 ${lost}개` : '') + (left.length ? ` · 저장하지 못한 곳: ${left.join(', ')} — 한글에서 고쳐 주세요.` : ''), left.length + lost > 0);
   } catch (e) { again = false; if (e.convert){ say(e.message, true); return; } const bad = e.key && f.steps.flat().length > 1; if (bad){ drop(f, new Set([e.key]), left); again = f.steps.length > 0; if (again) continue; }
     console.error(e); say('수정본을 안전하게 만들지 못해 저장하지 않았습니다. 고친 내용을 한글에서 직접 반영해 주세요. (까닭: ' + (e.message || e) + ')', true); }
@@ -676,7 +682,7 @@ function show(f){
   $('#docs').replaceChildren(...files.map((x, i) => el('option', {value: i, textContent: `${x.name} (${weekly() ? x.hits.filter(h => h.kind === '표 계산').length : x.hits.length})`}))); $('#docs').value = files.indexOf(f);
   drawPages(); drawHits(); $('#view').scrollTop = 0; $('#view').focus();
 }
-const changed = () => files.filter(f => f.steps.length || f.past.length);
+const changed = () => files.filter(f => f.made || f.steps.length || f.past.length);
 function drawSteps(){
   const n = changed().length, calc = cur ? cur.hits.filter(h => h.kind === '표 계산').length : 0, sure = cur ? cur.hits.filter(h => h.level === 'sure').length : 0;
   $('#wDocs').textContent = files.length > 1 ? `${files.length}개 열림` : cur ? cur.name : '여러 개를 한꺼번에 열 수 있습니다.'; $('#wAllBox').hidden = files.length < 2; $('#wAll').checked = $('#fAll').checked;
@@ -756,7 +762,7 @@ function drawHits(){
     const w = weekly() && h.calcs?.find(c => c.want); if (w){ const r = h.rects.at(-1), p = cur.pages[r.page], b = el('button', {className: 'want', textContent: w.want, title: lineOf(w), onclick: () => pick(h)}); Object.assign(b.style, {left: (r.x + r.w) / p.w * 100 + '%', top: (r.y + 2) / p.h * 100 + '%'}); pages[r.page].append(b); } }
   $('#list').replaceChildren(...hs.map(h => h.row = el('button', {className: h.level === 'sure' ? '' : 'm', onclick: () => pick(h)}, el('b', {textContent: face(h.text)}), h.fix ? ` → ${h.fix}` : '', el('div', {className: 'sub', textContent: `${h.rects[0].page + 1}쪽 · ${h.what ? '숫자 확인 · ' + h.what : h.kind}`}))));
   if (showDone) for (const m of doneMarks()) for (const r of m.rects){ const p = cur.pages[r.page], b = el('div', {className: 'hit ' + m.cls, title: m.title}); b.tag = m.tag; Object.assign(b.style, {left: r.x / p.w * 100 + '%', top: (r.y - 1) / p.h * 100 + '%', width: Math.max(r.w, 6) / p.w * 100 + '%', height: (r.h + 4) / p.h * 100 + '%'}); under(r.page, b); }
-  $('#diff').disabled = $('#undo').disabled = $('#save').disabled = !cur.steps.length && !cur.past.length; $('#save').textContent = cur.steps.length ? `수정본 저장 (${texts(cur).length + cur.steps.filter(s => s.fmt).length})` : '수정본 저장';
+  $('#diff').disabled = $('#undo').disabled = $('#save').disabled = !cur.steps.length && !cur.past.length; if (cur.made) $('#save').disabled = false; $('#save').textContent = cur.steps.length ? `수정본 저장 (${texts(cur).length + cur.steps.filter(s => s.fmt).length})` : '수정본 저장';
   $('#bulk').disabled = !unknowns().length; drawSteps();
   $('#prev').disabled = $('#next').disabled = !hs.length;
   if (sel && hs.includes(sel)) pick(sel); else { sel = null; $('#detail').replaceChildren(el('span', {className: 'sub', textContent: weekly() ? hs.length ? '숫자가 맞지 않아 보이는 곳이 있습니다. ‘검산 결과 보기’나 아래 목록을 누르세요.' : '숫자에서 이상한 곳을 찾지 못했습니다.' : hs.length ? '표시된 곳이나 아래 목록을 누르면 설명이 나옵니다.' : '표시할 내용이 없습니다.'})); }
@@ -814,7 +820,38 @@ $('#wCalc').onclick = () => cur && calcList(); $('#wLastOut').onclick = () => { 
 $('#wPick').onclick = () => $('#pick').click(); $('#wRef').onclick = () => $('#fRef').click(); $('#wForm').onchange = e => pickForm(e.target.value); $('#wGo').onclick = () => lock(runForm); $('#wSave').onclick = () => lock(saveAll);
 $('#wAll').onchange = e => { $('#fAll').checked = e.target.checked; }; $('#fAll').onchange = e => { $('#wAll').checked = e.target.checked; };
 $('#fonts').append(...Form.FONTS.map(value => el('option', {value})));
-window.onbeforeunload = e => { if (files.some(f => (f.steps.length || f.past.length) && f.saved !== mark(f))) e.preventDefault(); };
+window.onbeforeunload = e => { if (files.some(f => (f.made || f.steps.length || f.past.length) && f.saved !== mark(f))) e.preventDefault(); };
+/* ── 여러 담당 파일 합치기 ── */
+let mergeList = []; // [{name, bytes, part, area}] 올린 순서
+const mergeNote = (t, bad) => { $('#mMsg').textContent = t; $('#mMsg').className = bad ? 'sure' : 'sub'; }, mergeOpt = () => ({area: mergeList.map(x => x.area), newPage: $('#mPage').checked}), chName = c => c === '실시' || c === '예정' ? c + '사항' : c;
+function drawMerge(){
+  const areas = [...new Set(mergeList.flatMap(x => x.part.areas))], swap = (i, k) => { [mergeList[i], mergeList[k]] = [mergeList[k], mergeList[i]]; drawMerge(); }, items = (x, c) => x.part.chunks.filter(q => q.ch === c).reduce((n, q) => n + q.blocks.filter(b => Merge.ITEM.test(b.text)).length, 0);
+  $('#mList').replaceChildren(...mergeList.map((x, i) => el('div', {className: 'tidyRow', style: 'align-items:center'}, el('b', {textContent: i + 1}), el('button', {textContent: '▲', ariaLabel: `${x.name} 위로`, disabled: !i, onclick: () => swap(i, i - 1)}), el('button', {textContent: '▼', ariaLabel: `${x.name} 아래로`, disabled: i === mergeList.length - 1, onclick: () => swap(i, i + 1)}),
+    el('div', {style: 'flex:1'}, el('b', {textContent: x.name}), el('div', {className: 'sub', textContent: [x.part.areas.map(a => `<${a}>`).join(' '), `실시사항 ${items(x, '실시')}건 · 예정사항 ${items(x, '예정')}건`, x.part.loose && '‘실시사항’ 제목이 없는 내용은 실시사항으로 봅니다'].filter(Boolean).join(' · ')})),
+    x.part.areas.length || !areas.length ? '' : choose({'': '담당 업무 고르기', ...Object.fromEntries(areas.map(a => [a, `<${a}>`]))}, x.area || '', v => { x.area = v; drawMerge(); }, `${x.name} 담당 업무`), el('button', {textContent: '빼기', onclick: () => { mergeList.splice(i, 1); drawMerge(); }}))));
+  $('#mGo').disabled = mergeList.length < 2; if (!mergeList.length) return $('#mPlan').replaceChildren(); const p = Merge.plan(mergeList.map(x => x.part), mergeOpt()), many = new Set(p.groups.map(g => g.team)).size > 1;
+  $('#mPlan').replaceChildren(el('b', {textContent: '이렇게 합칩니다'}), ...p.groups.filter(g => g.area !== null).map(g => el('div', {}, el('b', {textContent: [many && g.team && `【${g.team}】`, chName(g.ch), g.area && `<${g.area}>`].filter(Boolean).join(' ')}), ...(g.parts.length ? g.parts.map(q => el('div', {className: 'sub', style: 'padding-left:12px', textContent: `${q.i + 1}. ${mergeList[q.i].name}: ${q.items.map(x => brief(Merge.nameOf(x[0]), 24)).join(' / ')}`})) : [el('div', {className: 'sub', style: 'padding-left:12px', textContent: '내용 없음'})]))), ...mergeWarn(p));
+}
+const mergeWarn = p => [p.same.length && ['내용이 똑같아 한 번만 넣는 항목', p.same.map(x => `${x.name} (${x.a}, ${x.b})`)], p.alike.length && ['제목은 같은데 내용이 다른 항목 — 둘 다 넣으니 하나만 남길지 확인하세요', p.alike.map(x => `${x.name} (${x.a}, ${x.b})`)], p.lost.length && ['넣지 않는 머리글 — 문서 제목은 한 파일 것만 씁니다', p.lost.map(x => `${brief(x.text, 40)} (${x.name})`)]].filter(Boolean).map(([t, l]) => el('div', {style: 'margin-top:6px'}, el('b', {className: 'maybe', textContent: `${t} ${l.length}개`}), ...l.slice(0, 12).map(x => el('div', {className: 'sub', textContent: x})), l.length > 12 ? el('div', {className: 'sub', textContent: `그 밖 ${l.length - 12}개`}) : ''));
+async function addMerge(list){
+  mergeNote('파일을 읽는 중입니다…'); await wait(); await (engine ??= start()); const bad = [];
+  for (const file of list){ let u; try { u = new Uint8Array(await file.arrayBuffer()); if (u[0] === 0xD0 && Saver.readCfb(u).list.some(e => e.path?.startsWith('ViewText/'))) throw Object.assign(Error(), {why: '배포용(수정 제한) 문서'}); await Form.open(u); const part = Merge.parse(await Merge.open(u), file.name); if (!part.chunks.some(c => c.blocks.length)) throw Object.assign(Error(), {why: '실시사항·예정사항 내용을 찾지 못했습니다'}); mergeList.push({name: file.name, bytes: u, part, area: ''}); } catch (e) { console.warn(e); bad.push(`${file.name} — ${e.why || (u ? whyNot(u) : '파일에 접근할 수 없습니다')}`); } }
+  const areas = [...new Set(mergeList.flatMap(x => x.part.areas))]; for (const x of mergeList) if (!x.part.areas.length && !x.area) x.area = areas.find(a => x.name.replace(/\s/g, '').includes(a.replace(/\s/g, ''))) || ''; // 파일 이름에 담당 업무가 있으면 그것으로
+  drawMerge(); mergeNote(bad.length ? `읽지 못함: ${bad.join(', ')}` : '순서를 확인하고 ‘합치기’를 누르세요.', bad.length > 0);
+}
+async function runMerge(){
+  const o = mergeOpt(), load = async list => { const out = []; for (const x of list) out.push(Merge.parse(await Merge.open(x.bytes), x.name)); return out; }; mergeNote('합치는 중입니다…'); await wait(); let r = null, lost = 0;
+  try { const mixed = mergeList.some(x => x.bytes[0] !== 0xD0);
+    if (!mixed || mergeList.every(x => x.bytes[0] === 0x50)) try { r = await Merge.build(await load(mergeList), o); } catch (e) { if (!e.other) throw e; console.warn(e); }
+    if (!r){ const list = []; for (const x of mergeList){ let bytes = x.bytes; if (bytes[0] === 0xD0){ const [b, n] = await toHwpx(bytes); bytes = b; lost += n; } list.push({name: x.name, bytes}); } r = await Merge.build(await load(list), o); }
+    const ext = r.kind === 'hwp' ? '.hwp' : '.hwpx'; let n = 0, name; do name = `주간보고_취합${n++ ? n : ''}${ext}`; while (files.some(f => f.name === name)); const f = {name, bytes: r.bytes, steps: [], past: [], over: {}, made: true, locked: '', ...readDoc(r.bytes)}; f.plain = await Form.open(r.bytes); check(f); files.push(f); show(f);
+  } catch (e) { console.error(e); return mergeNote(`합치지 못했습니다. (까닭: ${e.message || e})`, true); }
+  $('#mergeBox').close(); $('#fAll').checked = false; let tail = ''; if ($('#mForm').checked){ await runForm(); tail = $('#msg').textContent; } else drawHits();
+  const made = cur, n = r.groups.reduce((s, g) => s + g.parts.reduce((a, q) => a + q.items.length, 0), 0); sel = null; $('#list').hidden = false;
+  $('#detail').replaceChildren(el('b', {textContent: `파일 ${mergeList.length}개를 합쳤습니다 — 항목 ${n}건, 번호 바꿈 ${r.renum}곳`}), ...r.groups.filter(g => g.area !== null).map(g => el('div', {textContent: `${chName(g.ch)}${g.area ? ` <${g.area}>` : ''}: ${g.parts.map(q => `${mergeList[q.i].name} ${q.items.length}건`).join(' → ') || '내용 없음'}`})), lost ? el('div', {className: 'sure', textContent: `HWPX로 바꾸며 옮기지 못한 개체 ${lost}개. 한글에서 확인하세요.`}) : '', ...mergeWarn(r), el('div', {className: 'sub', textContent: '아직 저장하지 않았습니다. 확인한 뒤 ⑤ 저장을 누르세요. 서식에서 바뀐 곳은 위쪽 ‘바뀐 곳 보기’에 있습니다.'})); $('#detail').scrollTop = 0; say([`합침: ${made.name}`, tail].filter(Boolean).join(' · '));
+}
+$('#wMerge').onclick = () => { mergeNote(''); drawMerge(); $('#mergeBox').showModal(); }; $('#mClose').onclick = () => $('#mergeBox').close(); $('#mPage').onchange = drawMerge; $('#mGo').onclick = () => lock(runMerge);
+$('#mPick').onchange = e => { const l = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, 'ko', {numeric: true})); e.target.value = ''; if (l.length) lock(() => addMerge(l)); };
 /* ── 빈 양식 만들기 ── */
 let blankOf = null; // {name, bytes(HWPX), out: 지울 글, r: 결과}
 const blankNote = (t, bad) => { $('#bMsg').textContent = t; $('#bMsg').className = bad ? 'sure' : 'sub'; };
