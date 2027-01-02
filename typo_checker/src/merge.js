@@ -12,7 +12,7 @@ function hwp(u){
   const file = readCfb(u), info = file.list.find(x => x.path === 'DocInfo'), rs = records(bodyOf(file.list, info)), secs = file.list.filter(x => /^BodyText\/Section\d+$/.test(x.path || '')).sort((a, b) => a.path.match(/\d+/)[0] - b.path.match(/\d+/)[0]), blocks = [];
   for (const f of secs) for (const r of records(bodyOf(file.list, f))){ if (r.tag === 69) continue; if (r.tag === 66 && !r.level) blocks.push({recs: []}); blocks.at(-1)?.recs.push({...r, data: r.data.slice()}); }
   for (const b of blocks) for (const r of b.recs) if (r.tag === 66) dv(r.data).setUint16(16, 0, true); // 줄 위치는 한글이 다시 잡는다
-  const d = {kind: 'hwp', file, info, rs, secs, blocks}; blocks.forEach(b => { b.d = d; read(b); }); return d;
+  const paras = rs.filter(r => r.tag === 25), d = {kind: 'hwp', file, info, rs, secs, blocks, auto: b => { const p = paras[dv(b.recs[0].data).getUint16(8, true)], k = p && dv(p.data).getUint32(0, true) >>> 23 & 3; return k === 1 || k === 2; }}; blocks.forEach(b => { b.d = d; read(b); }); return d;
 }
 function read(b){ // 글과 글자 자리
   const t = b.recs[1]?.tag === 67 ? units(b.recs[1].data) : []; b.pos = []; b.text = ''; let things = 0;
@@ -70,7 +70,7 @@ const kids = (e, n) => [...e.children].filter(c => c.localName === n), all = (e,
 async function hwpx(u){
   const zip = readZip(u), parse = async f => { const dom = new DOMParser().parseFromString(new TextDecoder().decode(await unzip(f)), 'application/xml'); if (dom.getElementsByTagName('parsererror').length) throw Error('손상된 문서'); return {f, dom}; };
   const head = await parse(zip.find(f => f.name === 'Contents/header.xml')), secs = []; for (const f of zip.filter(f => /^Contents\/section\d+\.xml$/.test(f.name)).sort((a, b) => a.name.match(/\d+/)[0] - b.name.match(/\d+/)[0])) secs.push(await parse(f)); const hpf = zip.find(f => f.name === 'Contents/content.hpf');
-  const d = {kind: 'hwpx', zip, head, secs, pack: hpf && await parse(hpf)}; d.blocks = secs.flatMap(s => kids(s.dom.documentElement, 'p')).map(el => { for (const l of all(el, 'linesegarray')) l.remove(); const b = {d, el}; readX(b); return b; }); return d;
+  const d = {kind: 'hwpx', zip, head, secs, pack: hpf && await parse(hpf)}; const auto = new Set([...head.dom.getElementsByTagNameNS('*', 'paraPr')].filter(p => kids(p, 'heading').some(h => /^(NUMBER|OUTLINE)$/.test(h.getAttribute('type')))).map(p => p.getAttribute('id'))); d.auto = b => auto.has(b.el.getAttribute('paraPrIDRef')); d.blocks = secs.flatMap(s => kids(s.dom.documentElement, 'p')).map(el => { for (const l of all(el, 'linesegarray')) l.remove(); const b = {d, el}; readX(b); return b; }); return d;
 }
 const texts = el => kids(el, 'run').flatMap(r => kids(r, 't')).flatMap(t => [...t.childNodes]);
 function readX(b){ b.text = ''; b.nodes = []; for (const n of texts(b.el)) if (n.nodeType === 3) for (let i = 0; i < n.data.length; i++){ b.text += n.data[i]; b.nodes.push([n, i]); } else if (n.nodeType === 1 && /^(tab|nbSpace|fwSpace|lineBreak)$/.test(n.localName)){ b.text += ' '; b.nodes.push(null); }
@@ -104,48 +104,71 @@ const HWPX = {
 const open = async u => u[0] === 0xD0 ? hwp(u) : hwpx(u);
 
 /* ── 나누기: 팀 → 실시·예정 → 담당 업무 ── */
-const CHAP = /^(?:[Ⅰ-Ⅻ]|[IVX]{1,4}|\d{1,2}|[□■○◎◆▣])?[.)]?(?:주요|금주|전주|차주|지난주|이번주|다음주|금회|향후)?(?:업무|추진)?(실시|예정)(?:사항|업무|계획|내용)?$/, ITEM = /^[\s\u3000\u00a0]*(\d{1,2})\.(?!\d)/, TEAM = /^【(.{1,20})】$/, AREA = /^[<〈《](.{1,20})[>〉》]$/;
-const headOf = b => { const t = flat(b.text); let m; if (!t || t.length > 30) return null; if (m = TEAM.exec(t)) return {k: 'team', v: m[1]}; if (m = CHAP.exec(t.replace(/[(（][^()（）]*[)）]$/, ''))) return {k: 'chapter', v: m[1]}; if (/^[Ⅰ-Ⅻ]\.?/.test(t)) return {k: 'chapter', v: t.replace(/^[Ⅰ-Ⅻ]\.?/, '')}; if (m = AREA.exec(t)) return {k: 'area', v: m[1]}; return null; };
-function parse(d, name){ // → {front, chunks: [{team, ch, area, blocks}], heads}
-  const r = {name, d, front: [], chunks: [], heads: [], loose: false}; let team = '', ch = null, area = '', chunk = null, last = null;
+const ITEM = /^[\s\u3000\u00a0]*([\d０-９]{1,2})\s*[.．](?![\d０-９])/, TEAM = /^【(.{1,20})】$/, AREA = /^[<〈《≪\[［〔](.{1,20})[>〉》≫\]］〕]$/, KNOWN = ['등록', '보상'];
+// 실시사항·예정사항 제목. 금주 실적, 차주 계획, 지난주 한 일처럼 적은 것도 알아본다. ○ - 1. 뒤에 적은 것은 본문의 소제목일 수 있어 분명한 제목이 없는 파일에서만 제목으로 본다(weak)
+const WHEN = '(?:주요|주간|금주|전주|차주|지난주|이번주|다음주|내주|금회|향후|업무|추진|\\d{1,2}월|제?\\d{1,2}주차?|및)*', FREE = [['예정', RegExp(`^${WHEN}(?:예정|계획|할일)(?:사항|업무|계획|내용)?$`)], ['실시', RegExp(`^${WHEN}(?:실시|실적|한일|처리|추진|결과)(?:사항|업무|실적|내용|결과)?$`)]], PLAIN = RegExp(`^${WHEN}(실시|예정)(?:사항|업무|내용)$`);
+function chapterOf(t){ // → {v, weak}
+  let s = t.replace(/[(（][^()（）]*[)）]$/, '').replace(/[:：]$/, ''), strong = false, weak = false, roman = false, m; if (m = /^[【<〈《≪\[［〔\-–―─=*]+(.+?)[】>〉》≫\]］〕\-–―─=*]+$/.exec(s)){ s = m[1]; strong = true; } if (m = /^(?:[Ⅰ-Ⅻ]|[IVX]{1,4}(?=[.\s]|[가-힣]))[.．)]?/.exec(s)){ s = s.slice(m[0].length); strong = roman = true; } else if (m = /^[□■◆◇▣◎▶]/.exec(s)){ s = s.slice(1); strong = true; } else if (m = /^(?:\d{1,2}[.．)]|[가-하][.)]|[○◯◦ㅇ\-–·①-⑳])/.exec(s)){ s = s.slice(m[0].length); weak = true; }
+  if (m = PLAIN.exec(s)) return {v: m[1], weak}; if (strong) for (const [v, re] of FREE) if (re.test(s)) return {v, weak: !roman}; return null;
+}
+const areaKey = (v, known) => { const k = v.replace(/(업무|담당|분야|파트|팀)?\d*$/, ''); return k && known.has(k) ? k : v; }; // <등록팀>, <등록 2>는 <등록>과 같은 업무로 본다
+function headOf(b, known = new Set(KNOWN), weakOk = false){
+  const t = flat(b.text); let m; if (!t || t.length > 30) return null; const c = chapterOf(t); if (c && (!c.weak || weakOk)) return {k: 'chapter', v: c.v}; if (m = TEAM.exec(t)) return !/[팀과]$/.test(m[1]) && known.has(areaKey(m[1], known)) ? {k: 'area', v: areaKey(m[1], known)} : {k: 'team', v: m[1]};
+  if (/^[Ⅰ-Ⅻ][.．]?./.test(t)) return {k: 'chapter', v: t.replace(/^[Ⅰ-Ⅻ][.．]?/, '')}; if (m = AREA.exec(t)) return {k: 'area', v: areaKey(m[1], known)}; if ((m = /^(?:[□■◆◇▣◎▶]|[(（])?([^()（）]{1,12}?)(?:[)）]|[:：])?$/.exec(t)) && !/\d$/.test(m[1]) && known.has(areaKey(m[1], known))) return {k: 'area', v: areaKey(m[1], known)}; return null;
+}
+const SURE = new Set(KNOWN.map(k => `<${k}>`));
+// 본문 속 <추진계획>, [붙임], (보상)은 업무 제목이 아니다 → 장 제목 바로 뒤이거나 바로 뒤에 항목 번호가 오는 것만 업무 제목으로 본다
+const startsArea = (d, i) => {
+  const L = d.blocks, t = flat(L[i].text).replace(/^[〈《≪]/, '<').replace(/[〉》≫]$/, '>'); if (SURE.has(t)) return true; let a = i - 1, b = i + 1; while (L[a]?.blank) a--; while (L[b]?.blank) b++; const c = L[a] && flat(L[a].text); if (c && c.length <= 30 && (TEAM.test(c) || chapterOf(c) && !chapterOf(c).weak)) return true;
+  d.dotted ??= L.some(x => ITEM.test(x.text)); return !!L[b] && (d.dotted ? ITEM.test(L[b].text) : MARKS.some(re => re.test(L[b].text)));
+};
+const areasIn = d => d.blocks.flatMap((b, i) => { const t = flat(b.text), m = t.length <= 30 && !chapterOf(t) && AREA.exec(t); return m && startsArea(d, i) ? [m[1]] : []; }).filter((x, i, a) => a.indexOf(x) === i);
+function parse(d, name, others = []){ // others: 다른 파일에서 본 담당 업무 → {front, chunks: [{team, ch, area, blocks}], heads}
+  const r = {name, d, front: [], chunks: [], heads: [], loose: false}; let team = '', ch = null, area = '', chunk = null, last = null; const known = new Set([...KNOWN, ...others, ...areasIn(d)]); for (const k of [...known]) if (areaKey(k, new Set([...known].filter(x => x !== k))) !== k) known.delete(k);
+  const weakOk = !d.blocks.some(b => { const t = flat(b.text), c = t.length <= 30 && chapterOf(t); return c && !c.weak; });
   const at = () => chunk ??= (() => { let c = r.chunks.find(c => c.team === team && c.ch === ch && c.area === area); if (!c) r.chunks.push(c = {team, ch, area, blocks: []}); return c; })();
-  for (const b of d.blocks){ const h = headOf(b);
+  for (const [i, b] of d.blocks.entries()){ let h = headOf(b, known, weakOk); if (h?.k === 'area' && !startsArea(d, i)) h = null;
     if (h){ if (h.k === 'team'){ team = h.v; ch = null; area = ''; } else if (h.k === 'chapter'){ ch = h.v; area = ''; } else { ch ??= (r.loose = true, '실시'); area = h.v; } chunk = null; r.heads.push(last = {...h, team, ch, area, b, gap: null}); if (h.k !== 'team') at(); continue; }
     if (ch === null){ if (b.blank){ if (last) last.gap ??= b; else r.front.push(b); continue; } if (/^[\s\u3000]*(\d{1,2}[.)]|[○◯◦ㅇ□■※\-–·])/.test(b.text)){ ch = '실시'; r.loose = true; } else { r.front.push(b); continue; } }
     const c = at(); if (b.blank && !c.blocks.length){ c.lead ??= b; if (last) last.gap ??= b; } else c.blocks.push(b); }
   for (const c of r.chunks) while (c.blocks.at(-1)?.blank) c.blocks.pop();
-  r.areas = [...new Set(r.chunks.filter(c => c.area && c.blocks.length).map(c => c.area))]; return r;
+  r.auto = d.blocks.filter(b => !b.blank && b.d.auto(b)).length; r.areas = [...new Set(r.chunks.filter(c => c.area && c.blocks.length).map(c => c.area))]; return r;
 }
-const itemsOf = blocks => { const out = []; for (const b of blocks){ if (ITEM.test(b.text) || !out.length) out.push([]); out.at(-1).push(b); } return out; }, bodyText = x => flat(x.filter(b => !b.blank).map(b => b.full).join('|')).replace(/^\d+\./, ''), nameOf = b => b.text.replace(/[\s\u3000]+/g, ' ').trim();
+const MARKS = [/^[\s\u3000\u00a0]*(\d{1,2}\))/, /^[\s\u3000\u00a0]*([①-⑳])/, /^[\s\u3000\u00a0]*([(（]\d{1,2}[)）])/, /^[\s\u3000\u00a0]*([가나다라마바사아자차카타파하]\.)/, /^[\s\u3000\u00a0]*([□■])/]; // 1. 대신 쓴 항목 번호
+const markOf = blocks => blocks.some(b => ITEM.test(b.text)) ? ITEM : MARKS.find(re => re.test(blocks.find(b => !b.blank)?.text || '')) || null;
+const itemsOf = blocks => { const out = [], re = markOf(blocks); for (const b of blocks){ if (re?.test(b.text) || !out.length) out.push([]); out.at(-1).push(b); } out.re = re; return out; }, titleKey = b => flat(b.full).replace(/^([□■①-⑳]|[(（]?[\d０-９]+[.．)）]|[가-하]\.)/, '').replace(/[\d,.]+/g, '#'), bodyText = x => flat(x.filter(b => !b.blank).map(b => b.full).join('|')).replace(/^([□■①-⑳]|[(（]?[\d０-９]+[.．)）]|[가-하]\.)/, ''), nameOf = b => b.text.replace(/[\s\u3000]+/g, ' ').trim();
 const titled = parts => parts.find(p => p.front.some(b => !b.blank)) || parts[0]; // 문서 제목(보상과 등)이 있는 첫 파일
-function plan(parts, {area = [], newPage = true} = {}){ // parts: parse한 것들. area: 업무 표시가 없는 파일의 담당 → {groups, lost, same, alike}
-  const firstTeam = parts.flatMap(p => p.heads.filter(h => h.k === 'team')).map(h => h.v)[0] || '', G = [], areas = new Map(), lost = [], same = [], alike = [], teams = [];
+function plan(parts, {area = [], newPage = true, pick = {}} = {}){ // parts: parse한 것들. area: 따로 고른 담당 업무, pick: 제목이 같은 항목 가운데 쓸 파일 → {groups, lost, same, alike, bare}
+  const firstTeam = parts.flatMap(p => p.heads.filter(h => h.k === 'team')).map(h => h.v)[0] || '', G = [], areas = new Map(), lost = [], same = [], alike = [], bare = [], teams = [];
   const rank = {실시: 0, 예정: 1};
-  parts.forEach((p, i) => { for (const c of p.chunks){ const team = c.team || firstTeam, own = c.area || area[i] || (p.areas.length === 1 ? p.areas[0] : ''); if (!teams.includes(team)) teams.push(team); const ak = team + '|'; if (!areas.has(ak)) areas.set(ak, []); if (!c.blocks.length && !c.area) { if (!G.some(g => g.team === team && g.ch === c.ch)) G.push({team, ch: c.ch, area: null, parts: []}); continue; } if (!areas.get(ak).includes(own)) areas.get(ak).push(own);
-      let g = G.find(g => g.team === team && g.ch === c.ch && g.area === own); if (!g) G.push(g = {team, ch: c.ch, area: own, parts: []}); if (!c.blocks.length) continue; const items = itemsOf(c.blocks).filter(x => { const t = bodyText(x), old = g.parts.find(q => q.i !== i && q.items.some(y => bodyText(y) === t)); if (old){ same.push({name: nameOf(x[0]), a: parts[old.i].name, b: p.name}); return false; } const u = bodyText([x[0]]), near = ITEM.test(x[0].text) && g.parts.find(q => q.i !== i && q.items.some(y => bodyText([y[0]]) === u)); if (near) alike.push({name: nameOf(x[0]), a: parts[near.i].name, b: p.name}); return true; });
+  parts.forEach((p, i) => { for (const c of p.chunks){ const team = c.team || firstTeam, own = (p.areas.length < 2 && area[i]) || c.area || (p.areas.length === 1 ? p.areas[0] : ''); if (!teams.includes(team)) teams.push(team); const ak = team + '|'; if (!areas.has(ak)) areas.set(ak, []); if (!c.blocks.length && !c.area) { if (!G.some(g => g.team === team && g.ch === c.ch)) G.push({team, ch: c.ch, area: null, parts: []}); continue; } if (!areas.get(ak).includes(own)) areas.get(ak).push(own);
+      let g = G.find(g => g.team === team && g.ch === c.ch && g.area === own); if (!g) G.push(g = {team, ch: c.ch, area: own, parts: []}); if (!c.blocks.length) continue; const list = itemsOf(c.blocks), items = list.filter(x => { const t = bodyText(x), old = g.parts.find(q => q.i !== i && q.items.some(y => bodyText(y) === t)); if (old){ same.push({name: nameOf(x[0]), a: parts[old.i].name, b: p.name}); return false; } const u = titleKey(x[0]), near = list.re?.test(x[0].text) && g.parts.find(q => q.i !== i && q.items.some(y => titleKey(y[0]) === u)); if (!near) return true;
+        const key = [team, c.ch, own, u].join('|'), k = pick[key]; let o = alike.find(o => o.key === key); if (!o) alike.push(o = {key, name: nameOf(x[0]), files: [near.i]}); if (!o.files.includes(i)) o.files.push(i); if (k === undefined) return true; if (k === i){ const at = near.items.findIndex(y => titleKey(y[0]) === u); near.items[at] = x; } return false; }); // 고른 파일의 것을 처음 자리에 넣는다
+      if (!list.re) bare.push({name: p.name, text: nameOf(c.blocks.find(b => !b.blank)), where: `${c.ch}${own ? ` <${own}>` : ''}`}); items.re = list.re;
       const was = g.parts.find(q => q.i === i); if (was) was.items.push(...items); else if (items.length) g.parts.push({i, items, lead: c.lead}); }
     if (p !== titled(parts)) for (const b of p.front) if (!b.blank && !titled(parts).front.some(x => flat(x.full) === flat(b.full))) lost.push({name: p.name, text: b.full.replace(/\s+/g, ' ').trim() || '(그림·도형)'}); });
   const chapters = [...new Set(G.map(g => g.ch))].sort((a, b) => a in rank && b in rank ? rank[a] - rank[b] : 0), order = g => [teams.indexOf(g.team), chapters.indexOf(g.ch), g.area === null ? -1 : areas.get(g.team + '|').indexOf(g.area)];
-  G.sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }); return {groups: G, lost, same, alike, newPage};
+  G.sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }); return {groups: G, lost, same, alike, bare, newPage, auto: parts.filter(p => p.auto).map(p => p.name), loose: parts.filter(p => p.loose).map(p => p.name), nowhere: G.filter(g => g.area === '' && g.parts.length && G.some(x => x.area)).flatMap(g => g.parts.map(q => parts[q.i].name))};
 }
 async function build(parts, o){ // → {bytes, renum}
-  const p = plan(parts, o), kind = parts[0].d.kind, X = kind === 'hwp' ? HWP : HWPX, heads = parts.flatMap(q => q.heads), out = [], used = new Set(), docs = parts.map(q => q.d); let renum = 0;
+  const p = plan(parts, o), kind = parts[0].d.kind, X = kind === 'hwp' ? HWP : HWPX, heads = parts.flatMap(q => q.heads), out = [], used = new Set(), docs = parts.map(q => q.d); let renum = 0, marks = 0;
+  const neat = (test, re) => heads.find(h => test(h) && re.test(flat(h.b.text))) || heads.find(test); // 담당자마다 제목을 달리 적었으면 Ⅰ. 실시사항, <등록>처럼 적은 것을 쓴다
   const gapAny = [...heads.map(h => h.gap), ...parts.flatMap(q => q.chunks.map(c => c.lead)), ...docs.flatMap(d => d.blocks.filter(b => b.blank))].find(Boolean);
   const put = (b, page) => { const c = used.has(b) ? X.clone(b) : b; used.add(b); if (page !== undefined) X.page(c, page); out.push(c); return c; }, blank = b => { const s = b || gapAny; if (s && out.length && !out.at(-1).blank){ const c = X.clone(s); X.pagework(c); X.page(c, false); out.push(c); } };
   for (const b of titled(parts).front) put(b); while (out.length > 1 && out.at(-1).blank && out.at(-2).blank) out.pop();
   const change = (b, from, to) => { const i = b.text.indexOf(from); if (i >= 0) X.put(b, i, from.length, to); };
   let team = null, ch = null, chapterNo = 0, areaNo = 0;
   for (const g of p.groups){ let page = false;
-    if (g.team !== team){ team = g.team; ch = null; chapterNo = 0; const h = heads.find(h => h.k === 'team' && h.v === team); if (h){ const first = !out.some(b => !b.blank && headOf(b)); if (!first && !p.newPage) blank(); put(h.b, !first && p.newPage); blank(h.gap); } }
-    if (g.ch !== ch){ ch = g.ch; areaNo = 0; page = p.newPage && chapterNo++ > 0; let h = heads.find(h => h.k === 'chapter' && h.v === ch && (h.team || team) === team) || heads.find(h => h.k === 'chapter' && h.v === ch), made = null; if (!h && ch === '실시' && (made = heads.find(h => h.k === 'chapter' && h.v === '예정'))) h = made; if (h){ if (!page) blank(); const b = made ? X.clone(h.b) : h.b; if (made){ change(b, '예정', '실시'); change(b, 'Ⅱ', 'Ⅰ'); } put(b, page); blank(h.gap); page = false; } }
+    if (g.team !== team){ team = g.team; ch = null; chapterNo = 0; const h = heads.find(h => h.k === 'team' && h.v === team); if (h){ const first = !heads.some(h => used.has(h.b)); if (!first && !p.newPage) blank(); put(h.b, !first && p.newPage); blank(h.gap); } }
+    if (g.ch !== ch){ ch = g.ch; areaNo = 0; page = p.newPage && chapterNo++ > 0; let h = neat(h => h.k === 'chapter' && h.v === ch && (h.team || team) === team, /^[Ⅰ-Ⅻ]\.(실시|예정)사항/) || neat(h => h.k === 'chapter' && h.v === ch, /^Ⅰ/), made = null; if (!h && ch === '실시' && (made = heads.find(h => h.k === 'chapter' && h.v === '예정'))) h = made; if (h){ if (!page) blank(); const b = made ? X.clone(h.b) : h.b; if (made){ change(b, '예정', '실시'); change(b, 'Ⅱ', 'Ⅰ'); } put(b, page); blank(h.gap); page = false; } }
     if (g.area === null) continue;
-    if (g.area){ const brk = page || p.newPage && ch === '실시' && areaNo > 0; let h = heads.find(h => h.k === 'area' && h.v === g.area && h.ch === ch) || heads.find(h => h.k === 'area' && h.v === g.area), b = h?.b; if (!h && (h = heads.find(h => h.k === 'area'))){ b = X.clone(h.b); const t = h.b.text, s = t.search(/[<〈《]/) + 1, e = t.search(/[>〉》]/); X.put(b, s, e - s, g.area); } if (b){ if (!brk) blank(); put(b, brk); blank(h.gap); } }
-    areaNo++; let n = 0; const many = g.parts.length > 1;
-    g.parts.forEach((q, k) => { if (k) blank(q.lead); q.items.forEach((x, m) => x.forEach((b, j) => { const c = put(b, k && !m && !j ? false : undefined), t = !j && ITEM.exec(c.text); if (t && many){ n++; if (+t[1] !== n && X.put(c, t[0].indexOf(t[1]), t[1].length, String(n))) renum++; } })); while (out.at(-1)?.blank) out.pop(); }); }
+    if (g.area){ const brk = page || p.newPage && ch === '실시' && areaNo > 0; const exact = {test: t => t === `<${g.area}>`}; let h = neat(h => h.k === 'area' && h.v === g.area && h.ch === ch, exact) || neat(h => h.k === 'area' && h.v === g.area, exact), b = h?.b; if (!h && (h = heads.find(h => h.k === 'area'))){ b = X.clone(h.b); const t = h.b.text, s = t.search(/[<〈《]/) + 1, e = t.search(/[>〉》]/); if (s > 0 && e > s) X.put(b, s, e - s, g.area); else b = null; } if (b){ if (!brk) blank(); put(b, brk); blank(h.gap); } }
+    areaNo++; let n = 0; const many = g.parts.length > 1, dotted = g.parts.some(q => q.items.some(x => ITEM.test(x[0].text)));
+    g.parts.forEach((q, k) => { if (k) blank(q.lead); q.items.forEach((x, m) => x.forEach((b, j) => { const c = put(b, k && !m && !j ? false : undefined), t = !j && many && ITEM.exec(c.text), w = !j && many && !t && dotted && MARKS.map(re => re.exec(c.text)).find(Boolean); if (t || w){ n++; const now = t ? t[0].trimStart() : w[1], at = (t || w)[0].indexOf(now); if (now !== n + '.' && X.put(c, at, now.length, n + '.')){ renum++; if (w) marks++; } } })); while (out.at(-1)?.blank) out.pop(); }); }
   if (!out.some(b => !b.blank)) throw Error('합칠 내용을 찾지 못했습니다.'); const first = parts[0].d.blocks[0]; if (out[0] !== first) out.unshift(X.holder(first)); // 용지·쪽 번호 설정은 첫 파일의 첫 문단에 있다
   out.forEach((b, i) => { if (b.d !== docs[0]) X.pagework(b); else if (i) X.section(b); }); const want = out.map(b => flat(b.full)), bytes = await X.build(docs, out), got = (await open(bytes)).blocks.map(b => flat(b.full));
-  if (got.length !== want.length || got.some((t, i) => t !== want[i])) throw Error('합친 뒤 글이 달라져 만들지 않았습니다.'); return {...p, bytes, renum, kind};
+  if (got.length !== want.length || got.some((t, i) => t !== want[i])) throw Error('합친 뒤 글이 달라져 만들지 않았습니다.'); return {...p, bytes, renum, marks, kind};
 }
-return {open, parse, plan, build, nameOf, ITEM, kit: {hwp: HWP, hwpx: HWPX}};
+return {areasIn, open, parse, plan, build, nameOf, ITEM, kit: {hwp: HWP, hwpx: HWPX}};
 })();
 if (typeof module !== 'undefined') module.exports = Merge;
